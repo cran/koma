@@ -10,6 +10,7 @@ forecast(
   dates,
   ...,
   restrictions = NULL,
+  adjustments = NULL,
   options = list(approximate = FALSE, probs = NULL, fill = list(method = "mean"),
     conditional_innov_method = "projection")
 )
@@ -19,6 +20,7 @@ forecast(
   dates,
   ...,
   restrictions = NULL,
+  adjustments = NULL,
   options = list(approximate = FALSE, probs = NULL, fill = list(method = "mean"),
     conditional_innov_method = "projection")
 )
@@ -29,11 +31,57 @@ the estimates for the simultaneous equations model, as well as a list of time
 series and a \code{koma_seq} object (\code{\link{system_of_equations}}) that were
 used in the estimation.}
 
-\item{dates}{Key-value list for date ranges in various model operations.}
+\item{dates}{Key-value list for date ranges in various model operations.
+\code{dates$weights} optionally sets the period of the nominal shares used as
+identity weights: a year, e.g. \code{2017}, for the shares of the annual averages,
+or a year and quarter, e.g. \code{c(2017, 3)}, for the shares of that quarter.
+By default, the last year that is complete for all series of an identity.}
 
 \item{...}{Additional parameters.}
 
-\item{restrictions}{List of model constraints. Default is empty.}
+\item{restrictions}{Named list of restrictions for conditional forecasts,
+one element per endogenous variable, in rates. Default is empty. Each
+element is one of:
+\itemize{
+\item \code{list(value = , horizon = )}: values for forecast horizons,
+e.g. \code{list(value = c(0.5, 0.4), horizon = 1:2)}.
+\item \code{list(value = , date = )}: values for forecast periods, given
+as \code{c(year, period)}, numeric dates or a list of \code{c(year,
+  period)}, e.g. \code{list(value = 0.5, date = c(2025, 2))} or
+\code{list(value = c(0.5, 0.4), date = c(2025, 2025.25))}.
+\item a \code{ts} whose time index is the forecast period, e.g.
+\code{ts(c(0.5, 0.4), start = c(2025, 1), frequency = 4)}. Missing
+values leave that period unrestricted.
+}
+Dates use the frequency of the data: for quarterly data,
+\code{c(2025, 2)} is the second quarter, for monthly data February. A
+\code{ts} must have the frequency of the data.}
+
+\item{adjustments}{Named list of residual adjustments (add-factors), one
+element per stochastic equation, in rates. Default is empty. An adjustment
+adds its value to the residual of the equation. The model solves the
+equation together with all others, so through the contemporaneous
+coefficients and the lags the adjustment moves other variables and later
+periods too, and with contemporaneous feedback the adjusted variable
+itself changes by more or less than the value. Identities cannot be adjusted, and adjustments cannot be combined with
+\code{restrictions}. Each element is one of:
+\itemize{
+\item \code{list(value = , horizon = )}, \code{list(value = , date = )}
+or a \code{ts}, as for \code{restrictions}: the shift in each forecast
+period, e.g. \code{list(value = c(0.3, 0.2), horizon = 1:2)}.
+\item \code{list(value = , decay = )}: a shift that starts at
+\code{value} and decays by the factor \code{decay} (between 0 and 1) per
+period until the end of the forecast, e.g.
+\code{list(value = 0.5, decay = 0.6)} gives 0.5, 0.3, 0.18, \dots
+It starts in the first forecast period, or at a single \code{horizon} or
+\code{date}. \code{decay = 0} shifts one period only, \code{decay = 1}
+all periods by the same value.
+\item \code{list(init = "last", decay = )}: as before, but starting at
+the residual of the equation in the period before the forecast, at the
+mean of the coefficients (see \code{\link[=residuals.koma_estimate]{residuals}}).
+The variables of the equation must be observed in that period; if one
+is filled because its series ends earlier, \code{forecast()} fails.
+}}
 
 \item{options}{Optional settings for forecasting. Use
 \code{list(approximate = FALSE, probs = NULL, fill = list(method = "mean"),
@@ -47,9 +95,20 @@ mean/median of coefficient draws (fast approximation).
 quantiles are returned. When \code{approximate = FALSE} and \code{probs} is
 NULL, defaults to \code{setdiff(get_quantiles(), 0.5)}.
 \item \code{fill$method}: "mean" or "median" used for conditional fill
-before forecasting.
+before forecasting. Density forecasts fill in each draw instead (see
+Details) and keep this fill only in the returned \code{ts_data}.
 \item \code{conditional_innov_method}: Method for drawing conditional
 innovations. One of \code{"projection"} (default) or \code{"eigen"}.
+\item \code{weights}: The weights of identities with weights computed
+from data, e.g. \code{(n_a/n_y)*a}. \code{"last"} (default) keeps the
+weights of the estimation constant. \code{"chain_linked"} lets them vary
+over the forecast, so that the aggregate is chain-linked with annual
+overlap, at the prices of the last complete year. If the data end in its
+last quarter, the first forecast quarter links the prices of the year
+before. The components need the method \code{"percentage"} or
+\code{"diff_log"} and must not be lagged. Cannot be used with
+\code{dates$weights}, and not with
+restrictions or a ragged edge yet.
 }}
 }
 \value{
@@ -70,6 +129,24 @@ forecasts for that quantile. This element is NULL if \code{quantiles = FALSE}.}
 current quarter, used for forecasting.}
 \item{x_matrix}{The X matrix used for forecasting.}
 }
+With \code{adjustments}, the list also contains:
+\describe{
+\item{unadjusted}{The forecast without adjustments (\code{mean}, \code{median}
+and \code{quantiles}), computed with the same shocks, so that the
+difference to \code{mean} is the effect of the adjustments.}
+\item{adjustments}{The applied adjustments as a named list of time series,
+one per adjusted variable, indexed by forecast period.}
+\item{adjustments_spec}{The \code{adjustments} as given.}
+}
+With \code{options$weights = "chain_linked"}, the list also contains:
+\describe{
+\item{weights}{The weights of the identities by forecast period, as
+\code{mean} and \code{median}: a named list with one time series per
+identity, with one column per component and the column \code{link},
+which is added to the aggregate's rate in a link quarter. For density
+forecasts, these summarise the draws; the weights of each draw are the
+attribute \code{weights} of the draw in \code{forecasts}.}
+}
 }
 \description{
 This function produces forecasts for the SEM.
@@ -81,6 +158,21 @@ When \code{options$approximate} is FALSE (default), point forecasts are
 computed from the predictive draws (with quantiles controlled by
 \code{options$probs}). When TRUE, point forecasts are computed from the mean
 and median of the coefficient draws for faster, approximate results.
+
+Each predictive draw uses the coefficients of one posterior draw and draws
+new structural shocks for every forecast period, so the quantiles include
+both parameter and shock uncertainty. The structural shocks are independent
+across equations, with the variance of the draw. Exogenous variables are
+taken as given, without uncertainty.
+
+If a series ends before the forecast (ragged edge), the missing periods are
+filled conditional on the observed values of the other variables. Each
+predictive draw fills them with its own coefficients and shocks, starting
+after the last period in which all endogenous variables are observed, so
+the quantiles include their uncertainty. This includes periods that
+\code{\link{estimate}} filled for estimation. With
+\code{options$approximate = TRUE}, the missing periods are filled once,
+with the mean or median of the coefficients (\code{options$fill$method}).
 
 The returned \code{koma_forecast} object keeps forecasts as named lists of
 \code{koma_ts} (for \code{mean}, \code{median}, and \code{quantiles}) alongside the input data

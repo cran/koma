@@ -8,6 +8,10 @@
 #' @param sys_eq A `koma_seq` object ([system_of_equations]) containing details
 #' about the system of equations used in the model.
 #' @param dates Key-value list for date ranges in various model operations.
+#' `dates$weights` optionally sets the period of the nominal shares used as
+#' identity weights: a year, e.g. `2017`, for the shares of the annual averages,
+#' or a year and quarter, e.g. `c(2017, 3)`, for the shares of that quarter.
+#' By default, the last year that is complete for all series of an identity.
 #' @param ... Additional parameters.
 #' @param options Optional settings for estimation. Use
 #' \code{list(gibbs = list(), fill = list(method = "mean"))}. Elements:
@@ -18,10 +22,9 @@
 #'   during estimation.
 #' }
 #' See \link[=get_default_gibbs_spec]{Gibbs Sampler Specifications}.
-#' @param estimates Optional. A `koma_estimate` object
-#' (see \code{\link{estimate}}) containing the estimates of the previously
-#' estimated simultaneous equations model. Use this parameter when some
-#' equations of the system need to be re-estimated.
+#' @param estimates Ignored. Re-estimating only some equations of a previously
+#' estimated model is currently disabled; passing a `koma_estimate` object
+#' gives a warning and all equations are estimated.
 #'
 #' @section Parallel:
 #' This function provides the option for parallel computing through
@@ -61,6 +64,8 @@
 #'   supplied as plain `ts` (not `koma_ts`) in `ts_data`. These are assumed to
 #'   already be in rates and tagged accordingly; see the "Plain ts input"
 #'   section below.}
+#'   \item{observed_end}{Named numeric vector with the last observed period of
+#'   each endogenous series, before a ragged edge is filled.}
 #' }
 #'
 #' @section Plain ts input:
@@ -165,6 +170,7 @@ estimate.list <- function(ts_data, sys_eq, dates,
       "You provided a {class(sys_eq)}."
     ))
   }
+  validate_sys_eq_priors(sys_eq)
   vars <- c(sys_eq$endogenous_variables, sys_eq$exogenous_variables, sys_eq$weight_variables)
   if (any(!vars %in% names(ts_data))) {
     cli::cli_abort(c(
@@ -172,24 +178,24 @@ estimate.list <- function(ts_data, sys_eq, dates,
     ))
   }
 
-  pre <- new_prepare_estimation(ts_data, sys_eq, dates, fill_method)
-  if (is.null(estimates)) {
-    estimates <- new_estimate(pre$sys_eq, pre$y_matrix, pre$x_matrix)
-  } else {
-    # reestimate some equations
-    stopifnot(inherits(estimates, "koma_estimate"))
-    eq_jx <- identify_reestimation_indices(sys_eq, estimates$sys_eq)
-    estimates <- estimates$estimates
-
-    if (!is.null(eq_jx)) {
-      # estimate subset
-      reestimates <- new_estimate(pre$sys_eq, pre$y_matrix, pre$x_matrix, eq_jx)
-      for (name in names(reestimates)) {
-        estimates[[name]] <- reestimates[[name]]
-      }
-      estimates <- estimates[sys_eq$stochastic_equations]
-    }
+  if (!is.null(dates$dynamic_weights)) {
+    lifecycle::deprecate_warn(
+      "0.5.0",
+      I("`dates$dynamic_weights`"),
+      I("`dates$weights`")
+    )
+    dates$dynamic_weights <- NULL
   }
+
+  pre <- new_prepare_estimation(ts_data, sys_eq, dates, fill_method)
+  if (!is.null(estimates)) {
+    cli::cli_warn(c(
+      "!" = "{.arg estimates} is ignored: re-estimating only some equations
+      is currently disabled.",
+      "i" = "All equations are estimated."
+    ))
+  }
+  estimates <- new_estimate(pre$sys_eq, pre$y_matrix, pre$x_matrix)
 
   tryCatch(
     {
@@ -214,7 +220,8 @@ estimate.list <- function(ts_data, sys_eq, dates,
       x_matrix = pre$x_matrix,
       gibbs_specifications = get_gibbs_settings(),
       dates = dates,
-      plain_ts_names = plain_ts_names
+      plain_ts_names = plain_ts_names,
+      observed_end = pre$observed_end
     ),
     class = "koma_estimate"
   )
@@ -280,6 +287,7 @@ new_prepare_estimation <- function(ts_data, sys_eq, dates, fill_method) {
   fill_method <- match.arg(fill_method, c("mean", "median"))
   frequency <- get_single_frequency(ts_data)
   validate_estimation_dates(dates, frequency = frequency)
+  weights_period <- dates$weights
   dates <- dates_to_num(dates, frequency = frequency)
 
   # only keep data needed for system
@@ -294,12 +302,9 @@ new_prepare_estimation <- function(ts_data, sys_eq, dates, fill_method) {
     sys_eq$predetermined_variables
   )
 
-  #### Calculate dynamic weights
+  #### Calculate identity weights
   sys_eq$identities <- get_seq_weights(
-    level(ts_data),
-    sys_eq$identities,
-    dates,
-    frequency = frequency
+    level(ts_data), sys_eq$identities, weights_period
   )
 
   # Check if model can be identified
@@ -309,6 +314,12 @@ new_prepare_estimation <- function(ts_data, sys_eq, dates, fill_method) {
     sys_eq$identities,
     call = rlang::caller_env()
   )
+
+  # Last observed period of each endogenous series, before the ragged edge is
+  # filled; forecast() needs it to start adjustments at the last residual.
+  observed_end <- vapply(sys_eq$endogenous_variables, function(x) {
+    stats::tsp(stats::na.omit(rate(ts_data[[x]])))[2]
+  }, numeric(1))
 
   ##### Fill ragged edge
   ts_data <- fill_ragged_edge(
@@ -324,10 +335,9 @@ new_prepare_estimation <- function(ts_data, sys_eq, dates, fill_method) {
     warn = TRUE
   )
 
-  # Estimation inverts x_matrix (or t(x_matrix) %*% x_matrix); an exact
-  # linear dependency between columns (e.g. a lagged identity coinciding
-  # with lags of its own components) would otherwise only surface later as
-  # an opaque "computationally singular" error inside the Gibbs sampler.
+  validate_degrees_of_freedom(
+    sys_eq, balanced_data$x_matrix, call = rlang::caller_env()
+  )
   validate_full_rank(balanced_data$x_matrix, call = rlang::caller_env())
 
   structure(
@@ -335,7 +345,8 @@ new_prepare_estimation <- function(ts_data, sys_eq, dates, fill_method) {
       sys_eq = sys_eq,
       ts_data = ts_data,
       y_matrix = balanced_data$y_matrix,
-      x_matrix = balanced_data$x_matrix
+      x_matrix = balanced_data$x_matrix,
+      observed_end = observed_end
     )
   )
 }
@@ -541,18 +552,20 @@ format.koma_estimate <- function(x,
       }
     }
     # replace calculated weights for identity equations
-    if (grepl("\\(*\\)", lhs)) {
-      lhs <- sub("\\([^)]*\\)\\*", "", lhs)
-      iden <- x$sys_eq$identities[[lhs]]
+    iden <- x$sys_eq$identities[[lhs]]
+    if (op == "==" && !is.null(iden)) {
       # Replace the components with their weights
       for (component in names(iden$components)) {
         weight_name <- iden$components[[component]]
-        weight <- round(iden$weights[[weight_name]], digits)
+        weight <- iden$weights[[weight_name]]
+        if (!is.numeric(weight)) next
         # Regular expression to find the pattern (value)*component
-        pattern <- paste0("\\(([^\\)]+)\\)\\*", component)
-        replacement <- paste0(weight, "*", component)
+        pattern <- paste0(
+          "\\(([^\\)]+)\\)\\*", escape_regex(component), "(?![A-Za-z0-9_\\.])"
+        )
+        replacement <- paste0(round(weight, digits), "*", component)
 
-        rhs <- sub(pattern, replacement, rhs)
+        rhs <- sub(pattern, replacement, rhs, perl = TRUE)
       }
     }
     # replace +- with -
@@ -923,35 +936,3 @@ print.koma_summary <- function(x, ...) {
 }
 
 check_texreg_installed <- function() rlang::is_installed("texreg")
-
-#' @keywords internal
-identify_reestimation_indices <- function(current_sys_eq, prev_sys_eq) {
-  prev_char_beta <- prev_sys_eq$character_beta_matrix
-  char_beta <- current_sys_eq$character_beta_matrix
-
-  # Remove columns of deterministic equations
-  char_beta <- char_beta[, current_sys_eq$stochastic_equations]
-
-  eq_jx <- NULL
-
-  for (ix in seq_len(ncol(char_beta))) {
-    endog <- colnames(char_beta)[ix]
-
-    # Get exogenous variables in the equation that are not zero
-    exog <- rownames(char_beta)[char_beta[, endog] != 0]
-
-    # Determine if the previous exogenous variables exist and
-    # get them if they do
-    if (endog %in% colnames(prev_char_beta)) {
-      prev_exog <- rownames(prev_char_beta)[prev_char_beta[, endog] != 0]
-    } else {
-      prev_exog <- character()
-    }
-
-    if (!identical(exog, prev_exog)) {
-      eq_jx <- c(eq_jx, ix)
-    }
-  }
-
-  eq_jx
-}

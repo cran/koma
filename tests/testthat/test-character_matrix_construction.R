@@ -17,8 +17,8 @@ test_that("construct_gamma_matrix constructs the Gamma matrix correctly", {
       1, 0, 0, 0, 0, 0,
       0, 1, 0, 0, 0, 0,
       0, 0, 1, 0, 0, 0,
-      0, 0, 0, 1, 0, "-theta6_4",
-      0, 0, 0, 0, 1, "-theta6_5",
+      0, 0, 0, 1, 0, "-theta_gamma6_4",
+      0, 0, 0, 0, 1, "-theta_gamma6_5",
       "-gamma1_6", "-gamma2_6", 0, 0, "-gamma5_6", 1
     ),
     nrow = 6, ncol = 6, byrow = TRUE,
@@ -97,9 +97,9 @@ test_that("construct_gamma_matrix, with lagged identity component", {
       1, 0, 0, 0, 0, 0, 0, 0,
       0, 1, 0, 0, 0, 0, 0, 0,
       0, 0, 1, 0, 0, 0, 0, 0,
-      0, 0, 0, 1, 0, "-theta6_4", 0, 0,
-      0, 0, 0, 0, 1, "-theta6_5", "-theta7_5", 0,
-      "-gamma1_6", "-gamma2_6", 0, 0, "-gamma5_6", 1, 0, "-theta8_6",
+      0, 0, 0, 1, 0, "-theta_gamma6_4", 0, 0,
+      0, 0, 0, 0, 1, "-theta_gamma6_5", "-theta_gamma7_5", 0,
+      "-gamma1_6", "-gamma2_6", 0, 0, "-gamma5_6", 1, 0, "-theta_gamma8_6",
       0, 0, 0, 0, 0, 0, 1, 0,
       0, 0, 0, 0, 0, 0, 0, 1
     ),
@@ -200,6 +200,44 @@ test_that("construct_beta_matrix works correctly", {
   expect_identical(result, expected_result)
 })
 
+test_that("construct_beta_matrix does not match an exogenous variable in its lag", {
+  equations <- c("y ~ constant + y.L(1) + x.L(1)", "z ~ constant + x + x.L(1)")
+  exogenous_variables <- c("constant", "y.L(1)", "x.L(1)", "x")
+
+  result <- construct_beta_matrix(equations, exogenous_variables)
+
+  expected_result <- matrix(
+    c(
+      "constant1", "constant2",
+      "beta1_2", "0",
+      "beta1_3", "beta2_3",
+      "0", "beta2_4"
+    ),
+    nrow = 4, ncol = 2, byrow = TRUE,
+    dimnames = list(exogenous_variables, c("y", "z"))
+  )
+  expect_identical(result, expected_result)
+})
+
+test_that("construct_beta_matrix does not match an exogenous variable in its lag in an identity", {
+  equations <- c("y ~ constant + y.L(1)", "z == 0.5*y + 0.5*x.L(1)")
+  exogenous_variables <- c("constant", "y.L(1)", "x.L(1)", "x")
+
+  result <- construct_beta_matrix(equations, exogenous_variables)
+
+  expected_result <- matrix(
+    c(
+      "constant1", "0",
+      "beta1_2", "0",
+      "0", "theta_beta2_3",
+      "0", "0"
+    ),
+    nrow = 4, ncol = 2, byrow = TRUE,
+    dimnames = list(exogenous_variables, c("y", "z"))
+  )
+  expect_identical(result, expected_result)
+})
+
 test_that("construct_beta_matrix, with lagged identity component", {
   equations <- c(
     "consumption ~ constant + gdp + consumption.L(1) + consumption.L(2)",
@@ -223,7 +261,7 @@ test_that("construct_beta_matrix, with lagged identity component", {
       "beta1_2", "0", "0", "0", "0", "0",
       "beta1_3", "0", "0", "0", "0", "0",
       "0", "beta2_4", "0", "0", "0", "0",
-      "0", "0", "beta3_5", "0", "0", "theta6_5",
+      "0", "0", "beta3_5", "0", "0", "theta_beta6_5",
       "0", "0", "0", "beta4_6", "0", "0",
       "0", "0", "0", "0", "beta5_7", "0",
       "0", "beta2_8", "0", "0", "0", "0",

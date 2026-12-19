@@ -34,15 +34,26 @@ Identity equations enforce exact relationships.
 # To aggregate the component growth rates into a growth rate for GDP we need to define weights.
 # This is done by specifying the weights in the equation. 
 # You can, e.g. use the nominal level weights of the last observed period.
-gdp == 0.7*consumption + 0.2*investment + 0.2*government - 0.1*net_exports 
+gdp == 0.5*consumption + 0.2*investment + 0.2*government + 0.1*net_exports
+
+# A component without a weight has the weight 1, or -1 after a minus.
+# Components can be lagged, also the variable itself:
+change_in_stocks == stocks - stocks.L(1)
 ```
 
 ## 3. Injected Parameters
 
 ```r
 # Ratios computed from data:
-gdp == (nom_cons/nom_gdp) * cons
+gdp == (nom_cons/nom_gdp) * cons + (nom_inv/nom_gdp) * inv
+
+# Shorter, with the aggregate's weight on the left-hand side. Every
+# right-hand weight is divided by it, so this is the same identity:
+(nom_gdp) * gdp == (nom_cons) * cons + (nom_inv) * inv
 ```
+
+With a weight on the left-hand side, it must be a single variable, and every
+right-hand term needs a weight of variables joined by `*` or `/`.
 
 ## 4. Lag Notation
 Lags are specified with `L()` or `lag()` notation. Ranges and combinations are supported.
@@ -132,13 +143,14 @@ Rules:
 - Coefficient priors have the form `{mean, variance} variable`.
 - The error-term prior has the form `{df, scale}` and appears without a variable name.
 - A prior in front of lag shorthand (`x.L(1:3)`, `x.L(1, 3)`, `lag(x, 1:3)`) applies to every lag it expands to.
+- A prior in front of `dummies()` (see section 7) applies to every dummy it expands to.
 - The dependent variable cannot have a prior.
 - The error-term prior must be the last prior in the equation.
 
 ## 6. Equation-specific Tau
 
 You can override the default tau in your `gibbs_settings` for a single equation by appending `[tau = value]` after its equation.
-If the acceptance rate falls outside 30%-60 %, a warning is emitted.
+If the acceptance rate falls outside 20%–60%, a warning is emitted.
 
 ```r
 "consumption ~ constant + gdp + consumption.L(1) + consumption.L(2) [tau = 1.2]"
@@ -158,6 +170,10 @@ consp ~ ydispbr + consp.L(1) + dummies(covid, 1:8)
 consp ~ ydispbr + consp.L(1) +
   covid_1 + covid_2 + covid_3 + covid_4 + covid_5 + covid_6 + covid_7 + covid_8
 ```
+
+A prior in front of `dummies()` is set on every dummy:
+`{0, 1} dummies(covid, 1:8)` is the same as writing `{0, 1}` in front of each
+of `covid_1` to `covid_8`.
 
 `dummies()` only expands the *equation string* - it does not create any
 data. It is expanded before validation, so the expanded names are treated

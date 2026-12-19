@@ -41,7 +41,7 @@ construct_gamma_matrix <- function(equations, endogenous_variables) {
 
         # if identity equation
         if (!grepl("\\~", equation)) {
-          weight <- paste0("theta", ix, "_", variable)
+          weight <- paste0("theta_gamma", ix, "_", variable)
           gamma_matrix[which_variable, ix] <-
             paste0("-", weight)
 
@@ -91,9 +91,10 @@ construct_beta_matrix <- function(equations, exogenous_variables) {
       which_variable <- which(exogenous_variables %in% exogenous_variable)
 
       # Match exogenous variable exactly, even if it includes dots or
-      # parentheses.
+      # parentheses. A following dot starts a lag, e.g. x.L(1), which is not
+      # a match for x.
       escaped <- gsub("([.()])", "\\\\\\1", exogenous_variable)
-      pattern <- paste0("(^|[^[:alnum:]_])", escaped, "([^[:alnum:]_]|$)")
+      pattern <- paste0("(^|[^[:alnum:]_])", escaped, "([^[:alnum:]_.]|$)")
       if (grepl(pattern, equation, perl = TRUE)) {
         if (grepl("\\~", equation)) {
           # if exogenous is a constant
@@ -107,7 +108,7 @@ construct_beta_matrix <- function(equations, exogenous_variables) {
             beta_matrix[which_variable, ix] <- parameter
           }
         } else {
-          weight <- paste0("theta", ix, "_", which_variable)
+          weight <- paste0("theta_beta", ix, "_", which_variable)
           beta_matrix[which_variable, ix] <- weight
         }
       }

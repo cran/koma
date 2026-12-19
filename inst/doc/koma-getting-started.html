@@ -440,57 +440,50 @@ relying on the <code>rate</code>/<code>none</code> default:</p>
 <span id="cb8-6"><a href="#cb8-6" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb8-7"><a href="#cb8-7" tabindex="-1"></a><span class="co">#&gt; ── Gibbs Sampler Settings ──────────────────────────────────────────────────────</span></span>
 <span id="cb8-8"><a href="#cb8-8" tabindex="-1"></a><span class="co">#&gt; ── System Wide Settings ──</span></span>
-<span id="cb8-9"><a href="#cb8-9" tabindex="-1"></a><span class="co">#&gt; • Number of draws (`ndraws`): 2000</span></span>
-<span id="cb8-10"><a href="#cb8-10" tabindex="-1"></a><span class="co">#&gt; • Burn-in ratio (`burnin_ratio`): 0.5</span></span>
-<span id="cb8-11"><a href="#cb8-11" tabindex="-1"></a><span class="co">#&gt; • Burn-in (`burnin`): 1000</span></span>
-<span id="cb8-12"><a href="#cb8-12" tabindex="-1"></a><span class="co">#&gt; • Store frequency (`nstore`): 1</span></span>
-<span id="cb8-13"><a href="#cb8-13" tabindex="-1"></a><span class="co">#&gt; • Number of saved draws (`nsave`): 1000</span></span>
-<span id="cb8-14"><a href="#cb8-14" tabindex="-1"></a><span class="co">#&gt; • Tau (`tau`): 1.1</span></span>
+<span id="cb8-9"><a href="#cb8-9" tabindex="-1"></a><span class="co">#&gt;   • Number of draws (`ndraws`): 2000</span></span>
+<span id="cb8-10"><a href="#cb8-10" tabindex="-1"></a><span class="co">#&gt;   • Burn-in ratio (`burnin_ratio`): 0.5</span></span>
+<span id="cb8-11"><a href="#cb8-11" tabindex="-1"></a><span class="co">#&gt;   • Burn-in (`burnin`): 1000</span></span>
+<span id="cb8-12"><a href="#cb8-12" tabindex="-1"></a><span class="co">#&gt;   • Store frequency (`nstore`): 1</span></span>
+<span id="cb8-13"><a href="#cb8-13" tabindex="-1"></a><span class="co">#&gt;   • Number of saved draws (`nsave`): 1000</span></span>
+<span id="cb8-14"><a href="#cb8-14" tabindex="-1"></a><span class="co">#&gt;   • Tau (`tau`): 1.1</span></span>
 <span id="cb8-15"><a href="#cb8-15" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb8-16"><a href="#cb8-16" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb8-17"><a href="#cb8-17" tabindex="-1"></a><span class="co">#&gt; ── Estimation ──────────────────────────────────────────────────────────────────</span></span>
-<span id="cb8-18"><a href="#cb8-18" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb8-19"><a href="#cb8-19" tabindex="-1"></a><span class="co">#&gt; ── ⚠ MCMC Acceptance Probability Warnings ──────────────────────────────────────</span></span>
-<span id="cb8-20"><a href="#cb8-20" tabindex="-1"></a><span class="co">#&gt; • investment: 60.6%</span></span>
-<span id="cb8-21"><a href="#cb8-21" tabindex="-1"></a><span class="co">#&gt; • imports: 60.5%</span></span>
-<span id="cb8-22"><a href="#cb8-22" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb8-23"><a href="#cb8-23" tabindex="-1"></a><span class="co">#&gt; ℹ Some acceptance probabilities are outside the recommended range (20%-60%).</span></span>
-<span id="cb8-24"><a href="#cb8-24" tabindex="-1"></a><span class="co">#&gt; Consider revising the equations, tuning each equation&#39;s tau, or adjusting your priors.</span></span>
-<span id="cb8-25"><a href="#cb8-25" tabindex="-1"></a></span>
-<span id="cb8-26"><a href="#cb8-26" tabindex="-1"></a><span class="fu">print</span>(estimates)</span>
-<span id="cb8-27"><a href="#cb8-27" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb8-28"><a href="#cb8-28" tabindex="-1"></a><span class="co">#&gt; ── Estimates ───────────────────────────────────────────────────────────────────</span></span>
-<span id="cb8-29"><a href="#cb8-29" tabindex="-1"></a><span class="co">#&gt; consumption ~  0.35 - 0.02 * gdp  +  0.06 * consumption.L(1)  +  0.04 * interest_rate</span></span>
-<span id="cb8-30"><a href="#cb8-30" tabindex="-1"></a><span class="co">#&gt;  investment ~  - 0.28  +  1.96 * gdp - 0.02 * investment.L(1) - 0.14 * interest_rate</span></span>
-<span id="cb8-31"><a href="#cb8-31" tabindex="-1"></a><span class="co">#&gt;     exports ~  - 0.11  +  2.98 * world_gdp  +  0.28 * exchange_rate - 0.28 * exports.L(1)</span></span>
-<span id="cb8-32"><a href="#cb8-32" tabindex="-1"></a><span class="co">#&gt;     imports ~  0.04  +  2.15 * gdp - 0.18 * exchange_rate - 0.14 * imports.L(1)</span></span>
-<span id="cb8-33"><a href="#cb8-33" tabindex="-1"></a><span class="co">#&gt;         gdp == 0.55 * consumption  +  0.20 * investment  +  0.30 * exports - 0.05 * imports</span></span>
-<span id="cb8-34"><a href="#cb8-34" tabindex="-1"></a><span class="fu">summary</span>(estimates)</span>
-<span id="cb8-35"><a href="#cb8-35" tabindex="-1"></a><span class="co">#&gt; </span></span>
-<span id="cb8-36"><a href="#cb8-36" tabindex="-1"></a><span class="co">#&gt; ==============================================================================</span></span>
-<span id="cb8-37"><a href="#cb8-37" tabindex="-1"></a><span class="co">#&gt;                   consumption    investment     exports         imports       </span></span>
-<span id="cb8-38"><a href="#cb8-38" tabindex="-1"></a><span class="co">#&gt; ------------------------------------------------------------------------------</span></span>
-<span id="cb8-39"><a href="#cb8-39" tabindex="-1"></a><span class="co">#&gt; constant            0.35          -0.28          -0.11            0.04        </span></span>
-<span id="cb8-40"><a href="#cb8-40" tabindex="-1"></a><span class="co">#&gt;                   [ 0.27; 0.43]  [-0.63; 0.05]  [-0.66;  0.49]  [-0.42;  0.46]</span></span>
-<span id="cb8-41"><a href="#cb8-41" tabindex="-1"></a><span class="co">#&gt; consumption.L(1)    0.06                                                      </span></span>
-<span id="cb8-42"><a href="#cb8-42" tabindex="-1"></a><span class="co">#&gt;                   [-0.11; 0.23]                                               </span></span>
-<span id="cb8-43"><a href="#cb8-43" tabindex="-1"></a><span class="co">#&gt; interest_rate       0.04          -0.14                                       </span></span>
-<span id="cb8-44"><a href="#cb8-44" tabindex="-1"></a><span class="co">#&gt;                   [ 0.00; 0.08]  [-0.35; 0.06]                                </span></span>
-<span id="cb8-45"><a href="#cb8-45" tabindex="-1"></a><span class="co">#&gt; gdp                -0.02           1.96                           2.15        </span></span>
-<span id="cb8-46"><a href="#cb8-46" tabindex="-1"></a><span class="co">#&gt;                   [-0.11; 0.07]  [ 1.39; 2.47]                  [ 1.41;  2.92]</span></span>
-<span id="cb8-47"><a href="#cb8-47" tabindex="-1"></a><span class="co">#&gt; investment.L(1)                   -0.02                                       </span></span>
-<span id="cb8-48"><a href="#cb8-48" tabindex="-1"></a><span class="co">#&gt;                                  [-0.18; 0.14]                                </span></span>
-<span id="cb8-49"><a href="#cb8-49" tabindex="-1"></a><span class="co">#&gt; exports.L(1)                                     -0.28                        </span></span>
-<span id="cb8-50"><a href="#cb8-50" tabindex="-1"></a><span class="co">#&gt;                                                 [-0.43; -0.12]                </span></span>
-<span id="cb8-51"><a href="#cb8-51" tabindex="-1"></a><span class="co">#&gt; world_gdp                                         2.98                        </span></span>
-<span id="cb8-52"><a href="#cb8-52" tabindex="-1"></a><span class="co">#&gt;                                                 [ 2.16;  3.81]                </span></span>
-<span id="cb8-53"><a href="#cb8-53" tabindex="-1"></a><span class="co">#&gt; exchange_rate                                     0.28           -0.18        </span></span>
-<span id="cb8-54"><a href="#cb8-54" tabindex="-1"></a><span class="co">#&gt;                                                 [ 0.12;  0.45]  [-0.31; -0.06]</span></span>
-<span id="cb8-55"><a href="#cb8-55" tabindex="-1"></a><span class="co">#&gt; imports.L(1)                                                     -0.14        </span></span>
-<span id="cb8-56"><a href="#cb8-56" tabindex="-1"></a><span class="co">#&gt;                                                                 [-0.33;  0.04]</span></span>
-<span id="cb8-57"><a href="#cb8-57" tabindex="-1"></a><span class="co">#&gt; ==============================================================================</span></span>
-<span id="cb8-58"><a href="#cb8-58" tabindex="-1"></a><span class="co">#&gt; Posterior mean (90% credible interval: [5.0%, 95.0%])</span></span>
-<span id="cb8-59"><a href="#cb8-59" tabindex="-1"></a><span class="co">#&gt; Estimation period: 1996 Q1 - 2019 Q4</span></span></code></pre></div>
+<span id="cb8-18"><a href="#cb8-18" tabindex="-1"></a></span>
+<span id="cb8-19"><a href="#cb8-19" tabindex="-1"></a><span class="fu">print</span>(estimates)</span>
+<span id="cb8-20"><a href="#cb8-20" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-21"><a href="#cb8-21" tabindex="-1"></a><span class="co">#&gt; ── Estimates ───────────────────────────────────────────────────────────────────</span></span>
+<span id="cb8-22"><a href="#cb8-22" tabindex="-1"></a><span class="co">#&gt; consumption ~  0.3  +  0.03 * gdp  +  0.15 * consumption.L(1)  +  0.03 * interest_rate</span></span>
+<span id="cb8-23"><a href="#cb8-23" tabindex="-1"></a><span class="co">#&gt;  investment ~  - 0.22  +  1.9 * gdp - 0.03 * investment.L(1) - 0.13 * interest_rate</span></span>
+<span id="cb8-24"><a href="#cb8-24" tabindex="-1"></a><span class="co">#&gt;     exports ~  - 0.11  +  3.06 * world_gdp  +  0.33 * exchange_rate - 0.3 * exports.L(1)</span></span>
+<span id="cb8-25"><a href="#cb8-25" tabindex="-1"></a><span class="co">#&gt;     imports ~  0.11  +  2.35 * gdp - 0.15 * exchange_rate - 0.21 * imports.L(1)</span></span>
+<span id="cb8-26"><a href="#cb8-26" tabindex="-1"></a><span class="co">#&gt;         gdp == 0.55 * consumption  +  0.20 * investment  +  0.30 * exports - 0.05 * imports</span></span>
+<span id="cb8-27"><a href="#cb8-27" tabindex="-1"></a><span class="fu">summary</span>(estimates)</span>
+<span id="cb8-28"><a href="#cb8-28" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb8-29"><a href="#cb8-29" tabindex="-1"></a><span class="co">#&gt; ==============================================================================</span></span>
+<span id="cb8-30"><a href="#cb8-30" tabindex="-1"></a><span class="co">#&gt;                   consumption    investment     exports         imports       </span></span>
+<span id="cb8-31"><a href="#cb8-31" tabindex="-1"></a><span class="co">#&gt; ------------------------------------------------------------------------------</span></span>
+<span id="cb8-32"><a href="#cb8-32" tabindex="-1"></a><span class="co">#&gt; constant            0.30          -0.22          -0.11            0.11        </span></span>
+<span id="cb8-33"><a href="#cb8-33" tabindex="-1"></a><span class="co">#&gt;                   [ 0.21; 0.39]  [-0.58; 0.12]  [-0.74;  0.54]  [-0.41;  0.59]</span></span>
+<span id="cb8-34"><a href="#cb8-34" tabindex="-1"></a><span class="co">#&gt; consumption.L(1)    0.15                                                      </span></span>
+<span id="cb8-35"><a href="#cb8-35" tabindex="-1"></a><span class="co">#&gt;                   [-0.03; 0.33]                                               </span></span>
+<span id="cb8-36"><a href="#cb8-36" tabindex="-1"></a><span class="co">#&gt; interest_rate       0.03          -0.13                                       </span></span>
+<span id="cb8-37"><a href="#cb8-37" tabindex="-1"></a><span class="co">#&gt;                   [-0.01; 0.07]  [-0.31; 0.07]                                </span></span>
+<span id="cb8-38"><a href="#cb8-38" tabindex="-1"></a><span class="co">#&gt; gdp                 0.03           1.90                           2.35        </span></span>
+<span id="cb8-39"><a href="#cb8-39" tabindex="-1"></a><span class="co">#&gt;                   [-0.08; 0.13]  [ 1.25; 2.51]                  [ 1.42;  3.23]</span></span>
+<span id="cb8-40"><a href="#cb8-40" tabindex="-1"></a><span class="co">#&gt; investment.L(1)                   -0.03                                       </span></span>
+<span id="cb8-41"><a href="#cb8-41" tabindex="-1"></a><span class="co">#&gt;                                  [-0.21; 0.15]                                </span></span>
+<span id="cb8-42"><a href="#cb8-42" tabindex="-1"></a><span class="co">#&gt; exports.L(1)                                     -0.30                        </span></span>
+<span id="cb8-43"><a href="#cb8-43" tabindex="-1"></a><span class="co">#&gt;                                                 [-0.45; -0.15]                </span></span>
+<span id="cb8-44"><a href="#cb8-44" tabindex="-1"></a><span class="co">#&gt; world_gdp                                         3.06                        </span></span>
+<span id="cb8-45"><a href="#cb8-45" tabindex="-1"></a><span class="co">#&gt;                                                 [ 2.11;  3.98]                </span></span>
+<span id="cb8-46"><a href="#cb8-46" tabindex="-1"></a><span class="co">#&gt; exchange_rate                                     0.33           -0.15        </span></span>
+<span id="cb8-47"><a href="#cb8-47" tabindex="-1"></a><span class="co">#&gt;                                                 [ 0.13;  0.52]  [-0.29; -0.01]</span></span>
+<span id="cb8-48"><a href="#cb8-48" tabindex="-1"></a><span class="co">#&gt; imports.L(1)                                                     -0.21        </span></span>
+<span id="cb8-49"><a href="#cb8-49" tabindex="-1"></a><span class="co">#&gt;                                                                 [-0.42; -0.03]</span></span>
+<span id="cb8-50"><a href="#cb8-50" tabindex="-1"></a><span class="co">#&gt; ==============================================================================</span></span>
+<span id="cb8-51"><a href="#cb8-51" tabindex="-1"></a><span class="co">#&gt; Posterior mean (90% credible interval: [5.0%, 95.0%])</span></span>
+<span id="cb8-52"><a href="#cb8-52" tabindex="-1"></a><span class="co">#&gt; Estimation period: 1996 Q1 - 2019 Q4</span></span></code></pre></div>
 </div>
 <div id="forecast-and-inspect" class="section level1">
 <h1>Forecast and inspect</h1>
@@ -512,10 +505,10 @@ quarter before the forecast start date.</p>
 <span id="cb10-10"><a href="#cb10-10" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb10-11"><a href="#cb10-11" tabindex="-1"></a><span class="co">#&gt; series:</span></span>
 <span id="cb10-12"><a href="#cb10-12" tabindex="-1"></a><span class="co">#&gt;         consumption investment exports imports    gdp interest_rate world_gdp</span></span>
-<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a><span class="co">#&gt; 2023 Q1      0.3945     1.0631  1.3003  1.5752 0.7409        1.1009    0.4827</span></span>
-<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a><span class="co">#&gt; 2023 Q2      0.4366     0.0987  0.3017  0.8643 0.3072        1.5227    0.4083</span></span>
-<span id="cb10-15"><a href="#cb10-15" tabindex="-1"></a><span class="co">#&gt; 2023 Q3      0.4390     0.3966  0.5795  1.2400 0.4326        1.7075    0.4259</span></span>
-<span id="cb10-16"><a href="#cb10-16" tabindex="-1"></a><span class="co">#&gt; 2023 Q4      0.4460     0.1396  0.3448  0.6953 0.3419        1.7006    0.2906</span></span>
+<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a><span class="co">#&gt; 2023 Q1      0.3253     0.1963  0.3123  0.7855 0.2726        1.1009    0.3421</span></span>
+<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a><span class="co">#&gt; 2023 Q2      0.3930     0.1355  0.4793  0.8482 0.3446        1.5227    0.3720</span></span>
+<span id="cb10-15"><a href="#cb10-15" tabindex="-1"></a><span class="co">#&gt; 2023 Q3      0.4216     0.4177  0.6047  1.3461 0.4295        1.7075    0.4997</span></span>
+<span id="cb10-16"><a href="#cb10-16" tabindex="-1"></a><span class="co">#&gt; 2023 Q4      0.4157     0.2369  0.3744  0.7407 0.3514        1.7006    0.3297</span></span>
 <span id="cb10-17"><a href="#cb10-17" tabindex="-1"></a><span class="co">#&gt;         exchange_rate</span></span>
 <span id="cb10-18"><a href="#cb10-18" tabindex="-1"></a><span class="co">#&gt; 2023 Q1        0.9217</span></span>
 <span id="cb10-19"><a href="#cb10-19" tabindex="-1"></a><span class="co">#&gt; 2023 Q2       -1.3863</span></span>
@@ -527,11 +520,11 @@ quarter before the forecast start date.</p>
 <span id="cb10-25"><a href="#cb10-25" tabindex="-1"></a><span class="co">#&gt; attributes:</span></span>
 <span id="cb10-26"><a href="#cb10-26" tabindex="-1"></a><span class="co">#&gt;   series_type:  chr &quot;rate&quot;</span></span>
 <span id="cb10-27"><a href="#cb10-27" tabindex="-1"></a><span class="co">#&gt;   method:  chr &quot;diff_log&quot;</span></span>
-<span id="cb10-28"><a href="#cb10-28" tabindex="-1"></a><span class="co">#&gt;   anker:  num [1:2] 191669 2023</span></span>
+<span id="cb10-28"><a href="#cb10-28" tabindex="-1"></a><span class="co">#&gt;   anker:  num [1:2] 207444 2023</span></span>
 <span id="cb10-29"><a href="#cb10-29" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb10-30"><a href="#cb10-30" tabindex="-1"></a><span class="co">#&gt; series:</span></span>
 <span id="cb10-31"><a href="#cb10-31" tabindex="-1"></a><span class="co">#&gt;           Qtr1      Qtr2      Qtr3      Qtr4</span></span>
-<span id="cb10-32"><a href="#cb10-32" tabindex="-1"></a><span class="co">#&gt; 2023 0.7409365 0.3071687 0.4326168 0.3418610</span></span>
+<span id="cb10-32"><a href="#cb10-32" tabindex="-1"></a><span class="co">#&gt; 2023 0.2725838 0.3446163 0.4295010 0.3513505</span></span>
 <span id="cb10-33"><a href="#cb10-33" tabindex="-1"></a><span class="fu">level</span>(forecasts<span class="sc">$</span>mean<span class="sc">$</span>gdp)</span>
 <span id="cb10-34"><a href="#cb10-34" tabindex="-1"></a><span class="co">#&gt; &lt;koma_ts&gt;</span></span>
 <span id="cb10-35"><a href="#cb10-35" tabindex="-1"></a><span class="co">#&gt; attributes:</span></span>
@@ -540,54 +533,54 @@ quarter before the forecast start date.</p>
 <span id="cb10-38"><a href="#cb10-38" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb10-39"><a href="#cb10-39" tabindex="-1"></a><span class="co">#&gt; series:</span></span>
 <span id="cb10-40"><a href="#cb10-40" tabindex="-1"></a><span class="co">#&gt;          Qtr1     Qtr2     Qtr3     Qtr4</span></span>
-<span id="cb10-41"><a href="#cb10-41" tabindex="-1"></a><span class="co">#&gt; 2022                            191668.9</span></span>
-<span id="cb10-42"><a href="#cb10-42" tabindex="-1"></a><span class="co">#&gt; 2023 193094.3 193688.3 194528.1 195194.2</span></span></code></pre></div>
+<span id="cb10-41"><a href="#cb10-41" tabindex="-1"></a><span class="co">#&gt; 2022                            207444.3</span></span>
+<span id="cb10-42"><a href="#cb10-42" tabindex="-1"></a><span class="co">#&gt; 2023 208010.5 208728.6 209627.0 210364.8</span></span></code></pre></div>
 <p>You can also summarize forecast horizons with mean/median and
 quantiles:</p>
 <div class="sourceCode" id="cb11"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="fu">summary</span>(forecasts)</span>
 <span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a><span class="co">#&gt; =========================================</span></span>
 <span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a><span class="co">#&gt; consumption  Mean   Median  5%      95%  </span></span>
 <span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a><span class="co">#&gt; -----------------------------------------</span></span>
-<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a><span class="co">#&gt; 2023 Q1      0.395   0.393  -0.042  0.825</span></span>
-<span id="cb11-6"><a href="#cb11-6" tabindex="-1"></a><span class="co">#&gt; 2023 Q2      0.437   0.432   0.047  0.843</span></span>
-<span id="cb11-7"><a href="#cb11-7" tabindex="-1"></a><span class="co">#&gt; 2023 Q3      0.439   0.444   0.031  0.861</span></span>
-<span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a><span class="co">#&gt; 2023 Q4      0.446   0.441   0.047  0.857</span></span>
+<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a><span class="co">#&gt; 2023 Q1      0.325   0.326   -0.11  0.761</span></span>
+<span id="cb11-6"><a href="#cb11-6" tabindex="-1"></a><span class="co">#&gt; 2023 Q2      0.393    0.39  -0.059  0.853</span></span>
+<span id="cb11-7"><a href="#cb11-7" tabindex="-1"></a><span class="co">#&gt; 2023 Q3      0.422   0.415  -0.024   0.86</span></span>
+<span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a><span class="co">#&gt; 2023 Q4      0.416   0.417  -0.046  0.859</span></span>
 <span id="cb11-9"><a href="#cb11-9" tabindex="-1"></a><span class="co">#&gt; =========================================</span></span>
 <span id="cb11-10"><a href="#cb11-10" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-11"><a href="#cb11-11" tabindex="-1"></a><span class="co">#&gt; ========================================</span></span>
 <span id="cb11-12"><a href="#cb11-12" tabindex="-1"></a><span class="co">#&gt; investment  Mean   Median  5%      95%  </span></span>
 <span id="cb11-13"><a href="#cb11-13" tabindex="-1"></a><span class="co">#&gt; ----------------------------------------</span></span>
-<span id="cb11-14"><a href="#cb11-14" tabindex="-1"></a><span class="co">#&gt; 2023 Q1     1.063   1.031   -3.83  5.757</span></span>
-<span id="cb11-15"><a href="#cb11-15" tabindex="-1"></a><span class="co">#&gt; 2023 Q2     0.099    0.18  -4.864  4.811</span></span>
-<span id="cb11-16"><a href="#cb11-16" tabindex="-1"></a><span class="co">#&gt; 2023 Q3     0.397   0.361  -4.473   5.34</span></span>
-<span id="cb11-17"><a href="#cb11-17" tabindex="-1"></a><span class="co">#&gt; 2023 Q4      0.14   0.105  -4.763   5.09</span></span>
+<span id="cb11-14"><a href="#cb11-14" tabindex="-1"></a><span class="co">#&gt; 2023 Q1     0.196   0.202  -4.997  5.265</span></span>
+<span id="cb11-15"><a href="#cb11-15" tabindex="-1"></a><span class="co">#&gt; 2023 Q2     0.135   0.122  -4.975  5.402</span></span>
+<span id="cb11-16"><a href="#cb11-16" tabindex="-1"></a><span class="co">#&gt; 2023 Q3     0.418   0.275  -4.875  5.764</span></span>
+<span id="cb11-17"><a href="#cb11-17" tabindex="-1"></a><span class="co">#&gt; 2023 Q4     0.237   0.251  -4.815  5.391</span></span>
 <span id="cb11-18"><a href="#cb11-18" tabindex="-1"></a><span class="co">#&gt; ========================================</span></span>
 <span id="cb11-19"><a href="#cb11-19" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-20"><a href="#cb11-20" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-21"><a href="#cb11-21" tabindex="-1"></a><span class="co">#&gt; exports  Mean   Median  5%      95%  </span></span>
 <span id="cb11-22"><a href="#cb11-22" tabindex="-1"></a><span class="co">#&gt; -------------------------------------</span></span>
-<span id="cb11-23"><a href="#cb11-23" tabindex="-1"></a><span class="co">#&gt; 2023 Q1    1.3   1.334  -2.211  5.034</span></span>
-<span id="cb11-24"><a href="#cb11-24" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.302   0.325  -3.736  4.052</span></span>
-<span id="cb11-25"><a href="#cb11-25" tabindex="-1"></a><span class="co">#&gt; 2023 Q3  0.579   0.642  -3.165  4.368</span></span>
-<span id="cb11-26"><a href="#cb11-26" tabindex="-1"></a><span class="co">#&gt; 2023 Q4  0.345   0.397  -3.642  4.246</span></span>
+<span id="cb11-23"><a href="#cb11-23" tabindex="-1"></a><span class="co">#&gt; 2023 Q1  0.312   0.111  -4.094  4.715</span></span>
+<span id="cb11-24"><a href="#cb11-24" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.479   0.445  -4.007  5.199</span></span>
+<span id="cb11-25"><a href="#cb11-25" tabindex="-1"></a><span class="co">#&gt; 2023 Q3  0.605   0.589  -4.089  4.953</span></span>
+<span id="cb11-26"><a href="#cb11-26" tabindex="-1"></a><span class="co">#&gt; 2023 Q4  0.374   0.248  -3.936  4.765</span></span>
 <span id="cb11-27"><a href="#cb11-27" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-28"><a href="#cb11-28" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-29"><a href="#cb11-29" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-30"><a href="#cb11-30" tabindex="-1"></a><span class="co">#&gt; imports  Mean   Median  5%      95%  </span></span>
 <span id="cb11-31"><a href="#cb11-31" tabindex="-1"></a><span class="co">#&gt; -------------------------------------</span></span>
-<span id="cb11-32"><a href="#cb11-32" tabindex="-1"></a><span class="co">#&gt; 2023 Q1  1.575    1.54   -2.55  5.923</span></span>
-<span id="cb11-33"><a href="#cb11-33" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.864     0.9  -3.844  5.227</span></span>
-<span id="cb11-34"><a href="#cb11-34" tabindex="-1"></a><span class="co">#&gt; 2023 Q3   1.24   1.209  -3.267   5.63</span></span>
-<span id="cb11-35"><a href="#cb11-35" tabindex="-1"></a><span class="co">#&gt; 2023 Q4  0.695   0.787  -3.727  5.147</span></span>
+<span id="cb11-32"><a href="#cb11-32" tabindex="-1"></a><span class="co">#&gt; 2023 Q1  0.786    0.61  -4.548  6.373</span></span>
+<span id="cb11-33"><a href="#cb11-33" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.848   0.911  -4.722  6.533</span></span>
+<span id="cb11-34"><a href="#cb11-34" tabindex="-1"></a><span class="co">#&gt; 2023 Q3  1.346   1.237  -3.819  7.092</span></span>
+<span id="cb11-35"><a href="#cb11-35" tabindex="-1"></a><span class="co">#&gt; 2023 Q4  0.741   0.699  -5.099  6.577</span></span>
 <span id="cb11-36"><a href="#cb11-36" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-37"><a href="#cb11-37" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-38"><a href="#cb11-38" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-39"><a href="#cb11-39" tabindex="-1"></a><span class="co">#&gt; gdp      Mean   Median  5%      95%  </span></span>
 <span id="cb11-40"><a href="#cb11-40" tabindex="-1"></a><span class="co">#&gt; -------------------------------------</span></span>
-<span id="cb11-41"><a href="#cb11-41" tabindex="-1"></a><span class="co">#&gt; 2023 Q1  0.741   0.776  -0.996  2.415</span></span>
-<span id="cb11-42"><a href="#cb11-42" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.307   0.326  -1.483  2.109</span></span>
-<span id="cb11-43"><a href="#cb11-43" tabindex="-1"></a><span class="co">#&gt; 2023 Q3  0.433   0.437  -1.314  2.073</span></span>
-<span id="cb11-44"><a href="#cb11-44" tabindex="-1"></a><span class="co">#&gt; 2023 Q4  0.342   0.354  -1.449  2.155</span></span>
+<span id="cb11-41"><a href="#cb11-41" tabindex="-1"></a><span class="co">#&gt; 2023 Q1  0.273   0.215  -1.692  2.328</span></span>
+<span id="cb11-42"><a href="#cb11-42" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.345   0.335  -1.722  2.429</span></span>
+<span id="cb11-43"><a href="#cb11-43" tabindex="-1"></a><span class="co">#&gt; 2023 Q3   0.43   0.413  -1.519  2.463</span></span>
+<span id="cb11-44"><a href="#cb11-44" tabindex="-1"></a><span class="co">#&gt; 2023 Q4  0.351   0.305  -1.693  2.385</span></span>
 <span id="cb11-45"><a href="#cb11-45" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-46"><a href="#cb11-46" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-47"><a href="#cb11-47" tabindex="-1"></a><span class="co">#&gt; ==========================================</span></span>
@@ -602,10 +595,10 @@ quantiles:</p>
 <span id="cb11-56"><a href="#cb11-56" tabindex="-1"></a><span class="co">#&gt; ======================================</span></span>
 <span id="cb11-57"><a href="#cb11-57" tabindex="-1"></a><span class="co">#&gt; world_gdp  Mean   Median  5%     95%  </span></span>
 <span id="cb11-58"><a href="#cb11-58" tabindex="-1"></a><span class="co">#&gt; --------------------------------------</span></span>
-<span id="cb11-59"><a href="#cb11-59" tabindex="-1"></a><span class="co">#&gt; 2023 Q1    0.483   0.483  0.483  0.483</span></span>
-<span id="cb11-60"><a href="#cb11-60" tabindex="-1"></a><span class="co">#&gt; 2023 Q2    0.408   0.408  0.408  0.408</span></span>
-<span id="cb11-61"><a href="#cb11-61" tabindex="-1"></a><span class="co">#&gt; 2023 Q3    0.426   0.426  0.426  0.426</span></span>
-<span id="cb11-62"><a href="#cb11-62" tabindex="-1"></a><span class="co">#&gt; 2023 Q4    0.291   0.291  0.291  0.291</span></span>
+<span id="cb11-59"><a href="#cb11-59" tabindex="-1"></a><span class="co">#&gt; 2023 Q1    0.342   0.342  0.342  0.342</span></span>
+<span id="cb11-60"><a href="#cb11-60" tabindex="-1"></a><span class="co">#&gt; 2023 Q2    0.372   0.372  0.372  0.372</span></span>
+<span id="cb11-61"><a href="#cb11-61" tabindex="-1"></a><span class="co">#&gt; 2023 Q3      0.5     0.5    0.5    0.5</span></span>
+<span id="cb11-62"><a href="#cb11-62" tabindex="-1"></a><span class="co">#&gt; 2023 Q4     0.33    0.33   0.33   0.33</span></span>
 <span id="cb11-63"><a href="#cb11-63" tabindex="-1"></a><span class="co">#&gt; ======================================</span></span>
 <span id="cb11-64"><a href="#cb11-64" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-65"><a href="#cb11-65" tabindex="-1"></a><span class="co">#&gt; =============================================</span></span>
@@ -622,8 +615,8 @@ quantiles:</p>
 <span id="cb11-76"><a href="#cb11-76" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-77"><a href="#cb11-77" tabindex="-1"></a><span class="co">#&gt; gdp      Mean   Median  5%      95%  </span></span>
 <span id="cb11-78"><a href="#cb11-78" tabindex="-1"></a><span class="co">#&gt; -------------------------------------</span></span>
-<span id="cb11-79"><a href="#cb11-79" tabindex="-1"></a><span class="co">#&gt; 2023 Q1  0.741   0.776  -0.996  2.415</span></span>
-<span id="cb11-80"><a href="#cb11-80" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.307   0.326  -1.483  2.109</span></span>
+<span id="cb11-79"><a href="#cb11-79" tabindex="-1"></a><span class="co">#&gt; 2023 Q1  0.273   0.215  -1.692  2.328</span></span>
+<span id="cb11-80"><a href="#cb11-80" tabindex="-1"></a><span class="co">#&gt; 2023 Q2  0.345   0.335  -1.722  2.429</span></span>
 <span id="cb11-81"><a href="#cb11-81" tabindex="-1"></a><span class="co">#&gt; =====================================</span></span>
 <span id="cb11-82"><a href="#cb11-82" tabindex="-1"></a><span class="co">#&gt; </span></span>
 <span id="cb11-83"><a href="#cb11-83" tabindex="-1"></a><span class="co">#&gt; Mean, Median, Quantiles</span></span></code></pre></div>

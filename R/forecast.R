@@ -8,7 +8,48 @@
 #' used in the estimation.
 #' @inheritParams estimate
 #' @param ... Additional parameters.
-#' @param restrictions List of model constraints. Default is empty.
+#' @param restrictions Named list of restrictions for conditional forecasts,
+#' one element per endogenous variable, in rates. Default is empty. Each
+#' element is one of:
+#' \itemize{
+#'   \item \code{list(value = , horizon = )}: values for forecast horizons,
+#'   e.g. \code{list(value = c(0.5, 0.4), horizon = 1:2)}.
+#'   \item \code{list(value = , date = )}: values for forecast periods, given
+#'   as \code{c(year, period)}, numeric dates or a list of \code{c(year,
+#'   period)}, e.g. \code{list(value = 0.5, date = c(2025, 2))} or
+#'   \code{list(value = c(0.5, 0.4), date = c(2025, 2025.25))}.
+#'   \item a \code{ts} whose time index is the forecast period, e.g.
+#'   \code{ts(c(0.5, 0.4), start = c(2025, 1), frequency = 4)}. Missing
+#'   values leave that period unrestricted.
+#' }
+#' Dates use the frequency of the data: for quarterly data,
+#' \code{c(2025, 2)} is the second quarter, for monthly data February. A
+#' \code{ts} must have the frequency of the data.
+#' @param adjustments Named list of residual adjustments (add-factors), one
+#' element per stochastic equation, in rates. Default is empty. An adjustment
+#' adds its value to the residual of the equation. The model solves the
+#' equation together with all others, so through the contemporaneous
+#' coefficients and the lags the adjustment moves other variables and later
+#' periods too, and with contemporaneous feedback the adjusted variable
+#' itself changes by more or less than the value. Identities cannot be adjusted, and adjustments cannot be combined with
+#' \code{restrictions}. Each element is one of:
+#' \itemize{
+#'   \item \code{list(value = , horizon = )}, \code{list(value = , date = )}
+#'   or a \code{ts}, as for \code{restrictions}: the shift in each forecast
+#'   period, e.g. \code{list(value = c(0.3, 0.2), horizon = 1:2)}.
+#'   \item \code{list(value = , decay = )}: a shift that starts at
+#'   \code{value} and decays by the factor \code{decay} (between 0 and 1) per
+#'   period until the end of the forecast, e.g.
+#'   \code{list(value = 0.5, decay = 0.6)} gives 0.5, 0.3, 0.18, \dots
+#'   It starts in the first forecast period, or at a single \code{horizon} or
+#'   \code{date}. \code{decay = 0} shifts one period only, \code{decay = 1}
+#'   all periods by the same value.
+#'   \item \code{list(init = "last", decay = )}: as before, but starting at
+#'   the residual of the equation in the period before the forecast, at the
+#'   mean of the coefficients (see \code{\link[=residuals.koma_estimate]{residuals}}).
+#'   The variables of the equation must be observed in that period; if one
+#'   is filled because its series ends earlier, \code{forecast()} fails.
+#' }
 #' @param options Optional settings for forecasting. Use
 #' \code{list(approximate = FALSE, probs = NULL, fill = list(method = "mean"),
 #' conditional_innov_method = "projection")}.
@@ -21,9 +62,20 @@
 #'   quantiles are returned. When \code{approximate = FALSE} and \code{probs} is
 #'   NULL, defaults to \code{setdiff(get_quantiles(), 0.5)}.
 #'   \item \code{fill$method}: "mean" or "median" used for conditional fill
-#'   before forecasting.
+#'   before forecasting. Density forecasts fill in each draw instead (see
+#'   Details) and keep this fill only in the returned \code{ts_data}.
 #'   \item \code{conditional_innov_method}: Method for drawing conditional
 #'   innovations. One of \code{"projection"} (default) or \code{"eigen"}.
+#'   \item \code{weights}: The weights of identities with weights computed
+#'   from data, e.g. \code{(n_a/n_y)*a}. \code{"last"} (default) keeps the
+#'   weights of the estimation constant. \code{"chain_linked"} lets them vary
+#'   over the forecast, so that the aggregate is chain-linked with annual
+#'   overlap, at the prices of the last complete year. If the data end in its
+#'   last quarter, the first forecast quarter links the prices of the year
+#'   before. The components need the method \code{"percentage"} or
+#'   \code{"diff_log"} and must not be lagged. Cannot be used with
+#'   \code{dates$weights}, and not with
+#'   restrictions or a ragged edge yet.
 #' }
 #'
 #' @inheritSection estimate Parallel
@@ -44,6 +96,24 @@
 #'   \item{y_matrix}{The Y matrix constructed from the balanced data up to the
 #'   current quarter, used for forecasting.}
 #'   \item{x_matrix}{The X matrix used for forecasting.}
+#' }
+#' With \code{adjustments}, the list also contains:
+#' \describe{
+#'   \item{unadjusted}{The forecast without adjustments (`mean`, `median`
+#'   and `quantiles`), computed with the same shocks, so that the
+#'   difference to `mean` is the effect of the adjustments.}
+#'   \item{adjustments}{The applied adjustments as a named list of time series,
+#'   one per adjusted variable, indexed by forecast period.}
+#'   \item{adjustments_spec}{The \code{adjustments} as given.}
+#' }
+#' With \code{options$weights = "chain_linked"}, the list also contains:
+#' \describe{
+#'   \item{weights}{The weights of the identities by forecast period, as
+#'   \code{mean} and \code{median}: a named list with one time series per
+#'   identity, with one column per component and the column \code{link},
+#'   which is added to the aggregate's rate in a link quarter. For density
+#'   forecasts, these summarise the draws; the weights of each draw are the
+#'   attribute \code{weights} of the draw in \code{forecasts}.}
 #' }
 #'
 #' @examples
@@ -82,6 +152,21 @@
 #' \code{options$probs}). When TRUE, point forecasts are computed from the mean
 #' and median of the coefficient draws for faster, approximate results.
 #'
+#' Each predictive draw uses the coefficients of one posterior draw and draws
+#' new structural shocks for every forecast period, so the quantiles include
+#' both parameter and shock uncertainty. The structural shocks are independent
+#' across equations, with the variance of the draw. Exogenous variables are
+#' taken as given, without uncertainty.
+#'
+#' If a series ends before the forecast (ragged edge), the missing periods are
+#' filled conditional on the observed values of the other variables. Each
+#' predictive draw fills them with its own coefficients and shocks, starting
+#' after the last period in which all endogenous variables are observed, so
+#' the quantiles include their uncertainty. This includes periods that
+#' \code{\link{estimate}} filled for estimation. With
+#' \code{options$approximate = TRUE}, the missing periods are filled once,
+#' with the mean or median of the coefficients (\code{options$fill$method}).
+#'
 #' The returned `koma_forecast` object keeps forecasts as named lists of
 #' `koma_ts` (for `mean`, `median`, and `quantiles`) alongside the input data
 #' and matrices used to produce them.
@@ -98,6 +183,7 @@
 #' @export
 forecast <- function(estimates, dates, ...,
                      restrictions = NULL,
+                     adjustments = NULL,
                      options = list(
                        approximate = FALSE,
                        probs = NULL,
@@ -115,6 +201,7 @@ forecast <- function(estimates, dates, ...,
 #' @export
 forecast.koma_estimate <- function(estimates, dates, ...,
                                    restrictions = NULL,
+                                   adjustments = NULL,
                                    options = list(
                                      approximate = FALSE,
                                      probs = NULL,
@@ -126,11 +213,12 @@ forecast.koma_estimate <- function(estimates, dates, ...,
   frequency <- get_single_frequency(estimates$ts_data)
   validate_forecast_input(estimates, dates, frequency = frequency)
   dates$current <- iterate_n_periods(dates$forecast$start, -1, frequency)
-  fo <- new_forecast(estimates, dates, restrictions, options)
+  fo <- new_forecast(estimates, dates, restrictions, adjustments, options)
   validate_forecast_output(fo)
 }
 
-new_forecast <- function(estimates, dates, restrictions, options) {
+new_forecast <- function(estimates, dates, restrictions, adjustments, options) {
+  adjustments_spec <- adjustments
   ts_data <- estimates$ts_data
   frequency <- get_single_frequency(ts_data)
   stopifnot(inherits(ts_data, "list"))
@@ -175,6 +263,18 @@ new_forecast <- function(estimates, dates, restrictions, options) {
     conditional_innov_method <- "projection"
   }
   conditional_innov_method <- match.arg(conditional_innov_method, c("projection", "eigen"))
+  weights <- options$weights
+  if (is.null(weights)) {
+    weights <- "last"
+  }
+  weights <- match.arg(weights, c("last", "chain_linked"))
+  if (weights == "chain_linked" && !is.null(dates$weights)) {
+    cli::cli_abort(c(
+      "x" = "{.code dates$weights} cannot be used with
+        {.code options$weights = \"chain_linked\"}.",
+      "i" = "Chain-linked weights use the prices of the last complete year."
+    ))
+  }
 
   dates <- dates_to_num(dates, frequency = frequency)
 
@@ -190,11 +290,37 @@ new_forecast <- function(estimates, dates, restrictions, options) {
 
   horizon <- length(seq(dates$forecast$start, dates$forecast$end, by = 1 / frequency))
 
+  restrictions <- dates_to_horizon(
+    restrictions, dates$forecast$start, horizon, frequency
+  )
   restrictions <- validate_restrictions(
     restrictions,
     estimates$sys_eq$endogenous_variables,
     horizon
   )
+  # Decaying adjustments are expanded in forecast_sem(), to the possibly
+  # shortened horizon; here they are only checked, before the fill below.
+  adjustments <- dates_to_horizon(
+    adjustments, dates$forecast$start, horizon, frequency,
+    what = "adjustment"
+  )
+  validate_adjustments(
+    adjustments,
+    estimates$sys_eq$endogenous_variables,
+    names(estimates$sys_eq$identities),
+    horizon
+  )
+  # validate_adjustments() has warned about them, so drop them here
+  adjustments <- adjustments[
+    names(adjustments) %in% estimates$sys_eq$endogenous_variables
+  ]
+  if (length(restrictions) > 0 && length(adjustments) > 0) {
+    cli::cli_abort(c(
+      "x" = "{.arg restrictions} and {.arg adjustments} cannot be combined.",
+      "i" = "Use either conditional forecasting or residual adjustments."
+    ))
+  }
+  check_last_residuals(adjustments, estimates, dates$current, frequency)
 
   edge <- detect_edge(
     rate(ts_data[estimates$sys_eq$endogenous_variables]),
@@ -253,6 +379,9 @@ new_forecast <- function(estimates, dates, restrictions, options) {
   )
 
   y_matrix <- balanced_data$y_matrix
+  adjustments <- last_residuals(
+    adjustments, estimates, y_matrix, balanced_data$x_matrix
+  )
   if (length(estimates$sys_eq$exogenous_variables) > 0) {
     x_matrix <- stats::window(
       as_mets(rate(ts_data[estimates$sys_eq$exogenous_variables])),
@@ -263,12 +392,84 @@ new_forecast <- function(estimates, dates, restrictions, options) {
     x_matrix <- NULL
   }
 
-  ##### Forecast model
-  forecasts <- forecast_sem(
-    estimates$sys_eq, estimates$estimates, restrictions, y_matrix, x_matrix,
-    horizon, balanced_data$freq, dates$forecast, approximate, probs,
-    conditional_innov_method
+  # Shorten the horizon and expand decaying adjustments here, so that they
+  # refer to the forecast periods before they are shifted below.
+  horizon <- shorten_forecast_horizon(horizon, x_matrix)
+  restrictions <- validate_restrictions(
+    restrictions, estimates$sys_eq$endogenous_variables, horizon
   )
+  adjustments <- validate_adjustments(
+    adjustments,
+    estimates$sys_eq$endogenous_variables,
+    names(estimates$sys_eq$identities),
+    horizon
+  )
+
+  ##### Forecast model
+  # Density forecasts fill the ragged edge in each draw: they start after the
+  # last period with all endogenous variables observed, and the restrictions
+  # and adjustments follow the filled periods.
+  fill <- if (!approximate) {
+    fill_in_draws(estimates, rate(ts_data), dates, frequency)
+  }
+  varying_weights <- NULL
+  if (weights == "chain_linked") {
+    if (length(restrictions) > 0 || edge$date != dates$current ||
+      !is.null(fill)) {
+      cli::cli_abort(c(
+        "x" = "{.code options$weights = \"chain_linked\"} cannot be used with
+          restrictions or a ragged edge yet.",
+        "i" = "Use {.code options$weights = \"last\"}."
+      ))
+    }
+    varying_weights <- setup_varying_weights(
+      ts_data, estimates$sys_eq$identities, dates$forecast$start
+    )
+  }
+  if (is.null(fill)) {
+    check_identity_restrictions(restrictions, estimates$sys_eq)
+    forecasts <- forecast_sem(
+      estimates$sys_eq, estimates$estimates, restrictions, y_matrix, x_matrix,
+      horizon, balanced_data$freq, dates$forecast, approximate, probs,
+      conditional_innov_method,
+      adjustments = adjustments, varying_weights = varying_weights
+    )
+  } else {
+    fill_periods <- fill$fill_periods
+    shift <- function(entries) {
+      lapply(entries, function(x) {
+        x$horizon <- x$horizon + fill_periods
+        x
+      })
+    }
+    fill_restrictions <- fill$restrictions
+    for (variable in names(restrictions)) {
+      fill_restrictions[[variable]] <- list(
+        horizon = c(
+          fill_restrictions[[variable]]$horizon,
+          restrictions[[variable]]$horizon + fill_periods
+        ),
+        value = c(
+          fill_restrictions[[variable]]$value,
+          restrictions[[variable]]$value
+        )
+      )
+    }
+    # Checked together with the fill, which tells what is known before the
+    # forecast, e.g. for lags in identities.
+    check_identity_restrictions(
+      fill_restrictions, estimates$sys_eq,
+      offset = fill_periods
+    )
+    forecasts <- forecast_sem(
+      estimates$sys_eq, estimates$estimates, fill_restrictions,
+      fill$y_matrix, fill$x_matrix, horizon + fill_periods,
+      balanced_data$freq,
+      list(start = fill$start, end = dates$forecast$end),
+      approximate, probs, conditional_innov_method,
+      adjustments = shift(adjustments), fill_periods = fill_periods
+    )
+  }
 
   exogenous_ts_data <- rate(estimates$ts_data[estimates$sys_eq$exogenous_variables])
   exogenous_ts_data <- lapply(exogenous_ts_data, function(x) {
@@ -279,37 +480,58 @@ new_forecast <- function(estimates, dates, restrictions, options) {
     )
   })
 
-  out <- list()
-  out$mean <- c(
-    as_ets_list(forecasts$mean, rate(ts_data), central_tendency = "mean"),
-    exogenous_ts_data
-  )
+  as_output <- function(forecasts) {
+    out <- list()
+    out$mean <- c(
+      as_ets_list(forecasts$mean, rate(ts_data), central_tendency = "mean"),
+      exogenous_ts_data
+    )
 
-  out$median <- c(
-    as_ets_list(forecasts$median, rate(ts_data), central_tendency = "median"),
-    exogenous_ts_data
-  )
-  if (!is.null(forecasts$quantiles)) {
-    out$quantiles <- as_ets_list(forecasts$quantiles, rate(ts_data))
-    out$quantiles <- lapply(out$quantiles, function(x) {
-      x <- c(x, exogenous_ts_data)
-    })
-  } else {
-    out$quantiles <- NULL
+    out$median <- c(
+      as_ets_list(forecasts$median, rate(ts_data), central_tendency = "median"),
+      exogenous_ts_data
+    )
+    if (!is.null(forecasts$quantiles)) {
+      out$quantiles <- as_ets_list(forecasts$quantiles, rate(ts_data))
+      out$quantiles <- lapply(out$quantiles, function(x) {
+        x <- c(x, exogenous_ts_data)
+      })
+    } else {
+      out$quantiles <- NULL
+    }
+    out
   }
 
-  structure(
-    list(
-      mean = out$mean,
-      median = out$median,
-      forecasts = forecasts$forecasts,
-      quantiles = out$quantiles,
-      ts_data = ts_data,
-      y_matrix = y_matrix,
-      x_matrix = x_matrix
-    ),
-    class = "koma_forecast"
+  out <- as_output(forecasts)
+  result <- list(
+    mean = out$mean,
+    median = out$median,
+    forecasts = forecasts$forecasts,
+    quantiles = out$quantiles,
+    ts_data = ts_data,
+    y_matrix = y_matrix,
+    x_matrix = x_matrix
   )
+
+  if (!is.null(forecasts$weights)) {
+    result$weights <- forecasts$weights
+  }
+
+  if (!is.null(forecasts$adjustment_matrix)) {
+    result$unadjusted <- as_output(forecasts$unadjusted)
+    # the applied adjustment of each adjusted variable by forecast quarter
+    result$adjustments <- lapply(names(adjustments), function(variable) {
+      stats::ts(
+        unname(forecasts$adjustment_matrix[variable, ]),
+        start = dates$forecast$start,
+        frequency = frequency
+      )
+    })
+    names(result$adjustments) <- names(adjustments)
+    result$adjustments_spec <- adjustments_spec
+  }
+
+  structure(result, class = "koma_forecast")
 }
 
 validate_forecast_input <- function(estimates, dates, frequency = 4, ...) {

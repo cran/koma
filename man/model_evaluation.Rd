@@ -30,7 +30,11 @@ be calculated.}
 \item{ts_data}{time series data set, must include data until end date of
 forecasting period.}
 
-\item{dates}{Key-value list for date ranges in various model operations.}
+\item{dates}{Key-value list for date ranges in various model operations.
+\code{dates$weights} optionally sets the period of the nominal shares used as
+identity weights: a year, e.g. \code{2017}, for the shares of the annual averages,
+or a year and quarter, e.g. \code{c(2017, 3)}, for the shares of that quarter.
+By default, the last year that is complete for all series of an identity.}
 
 \item{...}{Additional parameters.}
 
@@ -47,7 +51,23 @@ FALSE on growth rates.}
 point forecast (mean/median of coefficient draws).
 }}
 
-\item{restrictions}{List of model constraints. Default is empty.}
+\item{restrictions}{Named list of restrictions for conditional forecasts,
+one element per endogenous variable, in rates. Default is empty. Each
+element is one of:
+\itemize{
+\item \code{list(value = , horizon = )}: values for forecast horizons,
+e.g. \code{list(value = c(0.5, 0.4), horizon = 1:2)}.
+\item \code{list(value = , date = )}: values for forecast periods, given
+as \code{c(year, period)}, numeric dates or a list of \code{c(year,
+  period)}, e.g. \code{list(value = 0.5, date = c(2025, 2))} or
+\code{list(value = c(0.5, 0.4), date = c(2025, 2025.25))}.
+\item a \code{ts} whose time index is the forecast period, e.g.
+\code{ts(c(0.5, 0.4), start = c(2025, 1), frequency = 4)}. Missing
+values leave that period unrestricted.
+}
+Dates use the frequency of the data: for quarterly data,
+\code{c(2025, 2)} is the second quarter, for monthly data February. A
+\code{ts} must have the frequency of the data.}
 }
 \value{
 DataFrame containing the RMSE of the selected Variables up to the

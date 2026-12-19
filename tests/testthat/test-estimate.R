@@ -6,11 +6,17 @@ test_that("new_prepare_estimation", {
     end = c(2019, 4)
   ))
 
+  # one endogenous series ends earlier than the others
+  variable <- sys_eq$endogenous_variables[1]
+  ts_data[[variable]] <- stats::window(ts_data[[variable]], end = c(2021, 4))
+
   out <- new_prepare_estimation(ts_data, sys_eq, dates,
     fill_method = "median"
   )
 
-  expect_length(out, 4)
+  expect_length(out, 5)
+  expect_named(out$observed_end, sys_eq$endogenous_variables)
+  expect_equal(out$observed_end[[variable]], 2021.75)
 })
 
 test_that("validate_estimation_dates stops when estimation dates are missing", {
@@ -71,7 +77,7 @@ test_that("estimate correctly estimates model", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(
     names(out$estimates),
     c(
@@ -232,7 +238,7 @@ test_that("estimate correctly returns when parallel", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(
     names(out$estimates),
     c(
@@ -409,6 +415,14 @@ test_that("estimate throws error", {
     "`sys_eq` must be of class"
   )
 
+  # priors changed by hand to something invalid
+  invalid_sys_eq <- sys_eq
+  invalid_sys_eq$priors[[1]]$gdp <- list(0.4, -0.1)
+  expect_error(
+    estimate(ts_data, invalid_sys_eq, dates),
+    "Invalid priors"
+  )
+
   # y_matrix or x_matrix contain NA values (move estimation start and warn)
   equations <-
     "real_interest_rate ~ gdp + service,
@@ -425,6 +439,71 @@ test_that("estimate throws error", {
   expect_warning(
     estimate(ts_data, sys_eq, dates),
     "Estimation start moved to"
+  )
+})
+
+test_that("estimate errors on too few degrees of freedom for flat priors", {
+  # K = 10 regressors and T = 11 observations leave T - K = 1 degree of
+  # freedom, too few for equations with an endogenous regressor.
+  dates <- list(estimation = list(start = c(2000, 1), end = c(2002, 3)))
+
+  expect_error(
+    estimate(simulated_data$ts_data, simulated_data$sys_eq, dates),
+    "degrees of freedom"
+  )
+
+  err <- tryCatch(
+    estimate(simulated_data$ts_data, simulated_data$sys_eq, dates),
+    error = function(e) conditionMessage(e)
+  )
+  expect_match(err, "consumption")
+  expect_match(err, "service")
+  expect_no_match(err, "manufacturing")
+})
+
+test_that("estimate warns that dates$dynamic_weights is deprecated", {
+  dates <- list(
+    estimation = list(start = c(2000, 1), end = c(2002, 3)),
+    dynamic_weights = list(start = c(2000, 1), end = c(2002, 3))
+  )
+
+  # Stops after the warning, before the sampler.
+  expect_warning(
+    expect_error(
+      estimate(simulated_data$ts_data, simulated_data$sys_eq, dates),
+      "degrees of freedom"
+    ),
+    class = "lifecycle_warning_deprecated"
+  )
+})
+
+test_that("estimate passes dates$weights to the identity weights", {
+  period <- NULL
+  local_mocked_bindings(
+    get_seq_weights = function(ts_data, identities, period = NULL) {
+      period <<- period
+      stop("weights called")
+    }
+  )
+  dates <- list(
+    estimation = list(start = c(1977, 1), end = c(2018, 4)),
+    weights = c(2017, 1)
+  )
+
+  expect_error(
+    estimate(simulated_data$ts_data, simulated_data$sys_eq, dates),
+    "weights called"
+  )
+  expect_identical(period, c(2017, 1))
+})
+
+test_that("estimate errors on more regressors than observations", {
+  # Before, this failed as a rank deficiency without naming any variables.
+  dates <- list(estimation = list(start = c(2000, 1), end = c(2002, 1)))
+
+  expect_error(
+    estimate(simulated_data$ts_data, simulated_data$sys_eq, dates),
+    "9 observations minus 10 regressors"
   )
 })
 
@@ -487,16 +566,6 @@ test_that("dates not provided", {
     estimate(ts_data, sys_eq, dates),
     "Invalid"
   )
-
-  # incomplete dynamic weight dates
-  dates <- list(estimation = list(
-    start = c(1977, 1),
-    end = c(2019, 4)
-  ))
-  expect_error(
-    estimate(ts_data, sys_eq, dates),
-    "Invalid"
-  )
 })
 
 test_that("print", {
@@ -512,8 +581,8 @@ test_that("print", {
   exogenous_variables <- c("real_interest_rate", "world_gdp", "population")
 
   sys_eq <- system_of_equations(equations, exogenous_variables)
-  sys_eq$identities$gdp$weights$theta6_1 <- 1
-  sys_eq$identities$gdp$weights$theta6_5 <- -0.1
+  sys_eq$identities$gdp$weights$theta_gamma6_1 <- 1
+  sys_eq$identities$gdp$weights$theta_gamma6_5 <- -0.1
 
   x <- structure(
     list(
@@ -528,128 +597,52 @@ test_that("print", {
   expect_true(inherits(result, "koma_estimate"))
 })
 
-test_that("estimate correctly reestimates model", {
+test_that("estimate ignores `estimates` and estimates the full model", {
   skip_on_cran()
   dates <- list(estimation = list(
     start = c(1977, 1),
     end = c(2019, 4)
   ))
+  exogenous_variables <- c("world_gdp", "population")
+  ts_data <- simulated_data$ts_data
+  options <- list(gibbs = list(ndraws = 200))
 
-  equations <-
-    "consumption ~ gdp + consumption.L(1) + consumption.L(2),
-    investment ~ gdp + investment.L(1) + real_interest_rate,
+  sys_eq <- system_of_equations(
+    "consumption ~ gdp + consumption.L(1),
     manufacturing ~ manufacturing.L(1) + world_gdp,
     service ~ service.L(1) + population + gdp,
-    gdp == 0.5*manufacturing + 0.5*service"
-
-  exogenous_variables <- c("real_interest_rate", "world_gdp", "population")
-
-  sys_eq <- system_of_equations(equations, exogenous_variables)
-
-  ts_data <- simulated_data$ts_data
-
-  estimates <- withr::with_seed(
-    7,
-    estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
+    gdp == 0.5*manufacturing + 0.5*service",
+    exogenous_variables
   )
-  expect_equal(length(estimates$estimates$manufacturing$beta_jw[[1]]), 3)
-  expect_true(!"current_account" %in% names(estimates$estimates))
+  previous <- withr::with_seed(
+    7,
+    estimate(ts_data, sys_eq, dates, options = options)
+  )
 
-  # Test 1: Case reestimate SEM with changed equation
-  equations <-
-    "consumption ~ gdp + consumption.L(1) + consumption.L(2),
-    current_account ~ world_gdp + current_account.L(1),
-    manufacturing ~ manufacturing.L(1) + manufacturing.L(2) + world_gdp,
+  # consumption drops its contemporaneous endogenous regressor
+  sys_eq <- system_of_equations(
+    "consumption ~ consumption.L(1),
+    manufacturing ~ manufacturing.L(1) + world_gdp,
     service ~ service.L(1) + population + gdp,
-    gdp == 0.5*manufacturing + 0.5*service"
-
-  exogenous_variables <- c("world_gdp", "population")
-
-  sys_eq <- system_of_equations(equations, exogenous_variables)
-
-  reestimates <- withr::with_seed(
+    gdp == 0.5*manufacturing + 0.5*service",
+    exogenous_variables
+  )
+  expect_warning(
+    out <- withr::with_seed(
+      7,
+      estimate(ts_data, sys_eq, dates, options = options, estimates = previous)
+    ),
+    "ignored"
+  )
+  fresh <- withr::with_seed(
     7,
-    estimate(ts_data, sys_eq, dates,
-      options = list(gibbs = list(ndraws = 200)),
-      estimates = estimates
-    )
+    estimate(ts_data, sys_eq, dates, options = options)
   )
 
-  expect_equal(
-    reestimates$estimates$consumption, estimates$estimates$consumption
-  )
-  expect_equal(
-    reestimates$estimates$service, estimates$estimates$service
-  )
-  expect_equal(names(reestimates$estimates), sys_eq$stochastic_equations)
-  expect_equal(names(reestimates$estimates), sys_eq$stochastic_equations)
-  # manufacturing was reestimated, with now 4 coefficients
-  expect_equal(length(reestimates$estimates$manufacturing$beta_jw[[1]]), 4)
-  expect_equal(length(reestimates$estimates$current_account$beta_jw[[1]]), 3)
-  # Test 2: Case reestimate SEM with additional endogenous
-  expect_true("current_account" %in% names(reestimates$estimates))
-  # Test 3: Case remove endogenous from estimates
-  expect_true(!"investment" %in% names(reestimates$estimates))
-
-  # Test 4: Nothing to reestimate
-  out <- withr::with_seed(
-    7,
-    estimate(ts_data, sys_eq, dates,
-      options = list(gibbs = list(ndraws = 200)),
-      estimates = reestimates
-    )
-  )
-  expect_equal(out, reestimates)
-
-  out <- withr::with_seed(
-    7,
-    estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
-  )
-
-  # seeds are equivalent
-  expect_equal(
-    attributes(out$estimates)$rng, attributes(estimates$estimates)$rng
-  )
-
-  # expect_equal(out$estimates$consumption, estimates$estimates$consumption)
-  gibbs_settings <- get_gibbs_settings()
-  gibbs_sampler <- gibbs_settings[[1]]
-
-  draw_cons_out <- withr::with_seed(
-    7,
-    draw_parameters_j(
-      out$y_matrix,
-      out$x_matrix,
-      out$sys_eq$character_gamma_matrix,
-      out$sys_eq$character_beta_matrix,
-      1,
-      gibbs_sampler
-    )
-  )
-  draw_cons_rest <- withr::with_seed(
-    7,
-    draw_parameters_j(
-      reestimates$y_matrix,
-      reestimates$x_matrix,
-      reestimates$sys_eq$character_gamma_matrix,
-      reestimates$sys_eq$character_beta_matrix,
-      1,
-      gibbs_sampler
-    )
-  )
-  expect_equal(draw_cons_out, draw_cons_rest)
-  draw_cons_est <- withr::with_seed(
-    7,
-    draw_parameters_j(
-      estimates$y_matrix,
-      estimates$x_matrix,
-      estimates$sys_eq$character_gamma_matrix,
-      estimates$sys_eq$character_beta_matrix,
-      1,
-      gibbs_sampler
-    )
-  )
-  # expect_equal(draw_cons_rest, draw_cons_est)
+  expect_equal(out$estimates, fresh$estimates)
+  expect_false(isTRUE(all.equal(
+    out$estimates$consumption, previous$estimates$consumption
+  )))
 })
 
 test_that("estimate correctly estimates model with informative priors", {
@@ -679,7 +672,7 @@ test_that("estimate correctly estimates model with informative priors", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(
     names(out$estimates),
     c(
@@ -725,7 +718,7 @@ test_that("estimate with informative priors, that are too far from true value", 
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(
     names(out$estimates),
     c(
@@ -734,8 +727,11 @@ test_that("estimate with informative priors, that are too far from true value", 
     )
   )
 
-  # MCMC step is never accepted for consumption
-  expect_equal(mean(out$estimates$consumption$count_accepted), 0)
+  # The chain starts at the data optimum, far from the prior mean. It must not
+  # freeze there: MCMC steps are accepted and gdp moves towards the prior.
+  # 200 draws are far too few to reach 1000.
+  expect_gt(mean(out$estimates$consumption$count_accepted), 0)
+  expect_gt(median(unlist(out$estimates$consumption$gamma_jw)), 5)
 })
 
 test_that("estimate with no gamma parameters", {
@@ -760,7 +756,7 @@ test_that("estimate with no gamma parameters", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(
     names(out$estimates),
     c("manufacturing", "service")
@@ -791,7 +787,7 @@ test_that("estimate with only one exogenous variable", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(
     names(out$estimates),
     c("manufacturing", "service")
@@ -813,7 +809,7 @@ test_that("estimate with only one exogenous variable", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(
     names(out$estimates),
     c("manufacturing", "service")
@@ -842,7 +838,7 @@ test_that("estimate with only one equation", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(names(out$estimates), c("manufacturing"))
   expect_true(inherits(out, "koma_estimate"))
   expect_length(out$estimates$manufacturing[["beta_jw"]], 100)
@@ -857,7 +853,7 @@ test_that("estimate with only one equation", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  expect_length(out, 8)
+  expect_length(out, 9)
   expect_identical(names(out$estimates), c("manufacturing"))
   expect_true(inherits(out, "koma_estimate"))
   expect_length(out$estimates$manufacturing[["beta_jw"]], 100)
@@ -1313,8 +1309,8 @@ test_that("summary.koma_estimate, respects digits", {
   out2 <- capture_summary(variables = "consumption", digits = 2)
   out4 <- capture_summary(variables = "consumption", digits = 4)
 
-  expect_match(out2, "1.84", fixed = TRUE)
-  expect_match(out4, "1.8361", fixed = TRUE)
+  expect_match(out2, "1.83", fixed = TRUE)
+  expect_match(out4, "1.8296", fixed = TRUE)
   expect_false(identical(out2, out4))
 })
 
@@ -1342,7 +1338,7 @@ test_that("summary.koma_estimate respects digits in texreg output", {
       )
     )
   )
-  expect_match(out_texreg, "1.83612", fixed = TRUE)
+  expect_match(out_texreg, "1.82956", fixed = TRUE)
 })
 
 test_that("summary.koma_estimate errors when texreg missing", {
@@ -1470,6 +1466,31 @@ test_that("format.koma_estimate avoids substring replacement", {
   ))
 })
 
+test_that("format.koma_estimate shows the numeric identity weights", {
+  equations <- "y ~ x + y.L(1),
+  z == (nom_y/nom_z)*y + (nom_x/nom_z)*x"
+  sys_eq <- system_of_equations(equations, exogenous_variables = "x")
+  # estimate() replaces the weight expressions by their values
+  sys_eq$identities$z$weights <- list(theta_gamma2_1 = 0.6, theta_beta2_3 = 0.4)
+
+  estimates <- list(
+    y = list(
+      beta_jw = replicate(5, c(1.1, 0.5, 0.3), simplify = FALSE),
+      gamma_jw = replicate(5, NA_real_, simplify = FALSE)
+    )
+  )
+  est <- structure(
+    list(estimates = estimates, sys_eq = sys_eq),
+    class = "koma_estimate"
+  )
+
+  formatted <- cli::ansi_strip(paste(format(est), collapse = "\n"))
+
+  expect_match(formatted, "0\\.6\\s*\\*\\s*y\\b")
+  expect_match(formatted, "0\\.4\\s*\\*\\s*x\\b")
+  expect_no_match(formatted, "nom_")
+})
+
 test_that("identity equations can be placed anywhere in the system, not only last", {
   skip_on_cran()
   dates <- list(estimation = list(start = c(1977, 1), end = c(2019, 4)))
@@ -1574,18 +1595,4 @@ test_that("estimation progress is reported per Gibbs draw", {
   expect_equal(progress$steps, 3 * 302)
   expect_equal(sum(progress$amounts), 3 * 302)
 
-  # re-estimating one changed equation only counts the draws of that equation
-  sys_eq <- system_of_equations(
-    "consumption ~ gdp + consumption.L(1),
-    manufacturing ~ manufacturing.L(1) + manufacturing.L(2) + world_gdp,
-    service ~ service.L(1) + population + gdp,
-    gdp == 0.5*manufacturing + 0.5*service",
-    exogenous_variables
-  )
-  progress <- record_progress(withr::with_seed(
-    7,
-    estimate(ts_data, sys_eq, dates, options = options, estimates = estimates)
-  ))
-  expect_equal(progress$steps, 302)
-  expect_equal(sum(progress$amounts), 302)
 })

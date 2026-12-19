@@ -185,6 +185,67 @@ test_that("approximate forecast: mean bias grows with horizon, median stays clos
   expect_true(all(median_diffs < 1e-3))
 })
 
+test_that("density forecast draws have the variance of the shocks", {
+  skip_on_cran()
+
+  y <- as_ets(
+    stats::ts(seq(1, 4.9, by = 0.1), start = c(2019, 1), frequency = 4),
+    series_type = "rate",
+    method = "none"
+  )
+  x <- as_ets(
+    stats::ts(seq(2, 9.8, by = 0.2), start = c(2019, 1), frequency = 4),
+    series_type = "rate",
+    method = "none"
+  )
+  sys_eq <- system_of_equations("y ~ y.L(1) + x", exogenous_variables = "x")
+  dates <- list(
+    estimation = list(start = c(2019, 2), end = c(2022, 4)),
+    forecast = list(start = c(2023, 1), end = c(2023, 3))
+  )
+
+  # the same coefficients in every draw, so only the shocks vary
+  ndraws <- 2000
+  phi <- 0.5
+  sigma2 <- 4
+  estimates <- structure(
+    list(
+      ts_data = list(y = stats::window(y, end = c(2022, 4)), x = x),
+      sys_eq = sys_eq,
+      estimates = list(y = list(
+        beta_jw = rep(list(c(constant = 0.2, `y.L(1)` = phi, x = 0.1)), ndraws),
+        gamma_jw = rep(list(0), ndraws),
+        omega_tilde_jw = rep(list(sigma2), ndraws)
+      ))
+    ),
+    class = "koma_estimate"
+  )
+
+  out <- withr::with_seed(1, forecast(estimates, dates))
+  draws <- t(vapply(
+    out$forecasts, function(draw) as.numeric(draw[, "y"]), numeric(3)
+  ))
+
+  # Var(y_{T+h}) = sigma^2 * (1 + phi^2 + ... + phi^(2(h-1)))
+  expected <- sigma2 * cumsum(phi^(2 * (0:2)))
+  expect_equal(apply(draws, 2, stats::var), expected, tolerance = 0.1)
+
+  # y ends a quarter before the forecast: each draw fills 2022 Q4 with its own
+  # shock, so the forecast has the variance of one more period
+  # with the lags, as stored by estimate() and used to fill the edge
+  estimates$ts_data <- create_lagged_variables(
+    list(y = stats::window(y, end = c(2022, 3)), x = x),
+    "y", "x", sys_eq$predetermined_variables
+  )
+  out <- withr::with_seed(1, forecast(estimates, dates))
+  draws <- t(vapply(
+    out$forecasts, function(draw) as.numeric(draw[, "y"]), numeric(3)
+  ))
+  expect_equal(stats::start(out$forecasts[[1]]), c(2023, 1))
+  expected <- sigma2 * cumsum(phi^(2 * (0:3)))[2:4]
+  expect_equal(apply(draws, 2, stats::var), expected, tolerance = 0.1)
+})
+
 test_that("estimate and forecast support monthly single-frequency data", {
   y <- as_ets(
     stats::ts(
@@ -303,6 +364,34 @@ test_that("estimate and forecast support yearly single-frequency data", {
   expect_identical(names(result$quantiles), c("q_10", "q_90"))
 })
 
+test_that("estimate and forecast a model with only constants", {
+  rate <- function(mean) {
+    as_ets(
+      stats::ts(mean + stats::rnorm(40, sd = 0.2), start = c(2010, 1), frequency = 4),
+      series_type = "rate", method = "none"
+    )
+  }
+  ts_data <- withr::with_seed(1, list(a = rate(0.5), b = rate(0.3)))
+  ts_data$c <- 0.5 * ts_data$a + 0.5 * ts_data$b
+  sys_eq <- system_of_equations("a ~ 1, b ~ 1, c == 0.5*a + 0.5*b")
+  dates <- list(
+    estimation = list(start = c(2010, 1), end = c(2019, 4)),
+    forecast = list(start = c(2020, 1), end = c(2020, 4))
+  )
+
+  estimates <- withr::with_seed(
+    42,
+    estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 40)))
+  )
+  result <- withr::with_seed(42, forecast(estimates, dates))
+
+  expect_s3_class(result, "koma_forecast")
+  expect_equal(
+    as.numeric(result$mean$c),
+    as.numeric(0.5 * result$mean$a + 0.5 * result$mean$b)
+  )
+})
+
 test_that("forecast conditional innovation methods", {
   skip_on_cran()
   # yield approximatively equal distributions
@@ -365,6 +454,9 @@ gdp == 0.64*consumption + 0.27*investment + 0.57*exports - 0.48*imports"
       options = list(conditional_innov_method = "eigen")
     )
   )
+  # the draws of both methods satisfy the identity
+  expect_identities_hold(res_projection, estimates$sys_eq$identities)
+  expect_identities_hold(res_eigen, estimates$sys_eq$identities)
 
   get_draws <- function(result, horizon, variable) {
     vapply(
@@ -679,22 +771,62 @@ test_that("forecast stops when exogenous series don't extend to forecast end", {
 })
 
 test_that("shorten_forecast_horizon shortens to available exogenous data", {
-  forecast_dates <- list(start = 2023.25, end = 2024.75)
   x_matrix <- stats::ts(
     cbind(a = 1:7, b = c(1:5, NA, NA)),
     start = c(2023, 2), frequency = 4
   )
 
-  expect_equal(shorten_forecast_horizon(7, NULL, forecast_dates), 7)
+  expect_equal(shorten_forecast_horizon(7, NULL), 7)
   expect_equal(
-    shorten_forecast_horizon(7, x_matrix[, "a", drop = FALSE], forecast_dates),
+    shorten_forecast_horizon(7, x_matrix[, "a", drop = FALSE]),
     7
   )
   expect_warning(
-    horizon <- shorten_forecast_horizon(7, x_matrix, forecast_dates),
+    horizon <- shorten_forecast_horizon(7, x_matrix),
     "shortened to 5"
   )
   expect_equal(horizon, 5)
+})
+
+test_that("shorten_forecast_horizon rejects gaps that are not trailing", {
+  x_matrix <- function(b) {
+    stats::ts(cbind(a = 1:4, b = b), start = c(2023, 2), frequency = 4)
+  }
+
+  # missing at the forecast start
+  expect_error(
+    shorten_forecast_horizon(4, x_matrix(c(NA, 2, 3, 4))),
+    "Exogenous data is missing"
+  )
+  # missing at the forecast start and at the end
+  expect_error(
+    shorten_forecast_horizon(4, x_matrix(c(NA, 2, 3, NA))),
+    "Exogenous data is missing"
+  )
+  # missing in between
+  expect_error(
+    shorten_forecast_horizon(4, x_matrix(c(1, NA, 3, 4))),
+    "Exogenous data is missing"
+  )
+})
+
+test_that("shorten_forecast_horizon handles a single period of exogenous data", {
+  x_matrix <- stats::ts(
+    cbind(a = 1:2, b = c(1, NA)),
+    start = c(2023, 2), frequency = 4
+  )
+
+  # the gap lies beyond the horizon
+  expect_no_warning(
+    horizon <- shorten_forecast_horizon(1, x_matrix)
+  )
+  expect_equal(horizon, 1)
+
+  expect_warning(
+    horizon <- shorten_forecast_horizon(2, x_matrix),
+    "shortened to 1"
+  )
+  expect_equal(horizon, 1)
 })
 
 test_that("summarise_draw_conditions groups messages by first line", {
@@ -1036,6 +1168,8 @@ test_that("forecast without lags and with restrictions", {
       options = list(conditional_innov_method = "eigen")
     )
   )
+  # the eigen draws satisfy the identity
+  expect_identities_hold(out_eigen, est$sys_eq$identities)
 
   # Restriction hit at h=1 also with eigen draws.
   expect_equal(out_eigen$mean$manufacturing[1], 0.5)
@@ -1124,7 +1258,466 @@ test_that("restricting aggregate alone keeps identity intact", {
   )
 })
 
-test_that("conflicting restrictions on identity error", {
+test_that("identities with lagged components hold in the forecast", {
+  set.seed(1)
+  sys_eq <- system_of_equations("a ~ a.L(1), b ~ c, c == a + a.L(1)")
+  a <- stats::ts(cumsum(rnorm(60)) + 100, start = c(2000, 1), frequency = 4)
+  ts_data <- list(
+    a = as_ets(a, series_type = "level", method = "diff_log"),
+    b = as_ets(a + rnorm(60), series_type = "level", method = "diff_log")
+  )
+  a_rate <- 100 * diff(log(a))
+  ts_data$c <- as_ets(a_rate + stats::lag(a_rate, -1),
+    series_type = "level", method = "none"
+  )
+  dates <- list(
+    estimation = list(start = c(2001, 1), end = c(2013, 4)),
+    forecast = list(start = c(2015, 1), end = c(2015, 4))
+  )
+  estimates <- estimate(ts_data, sys_eq, dates,
+    options = list(gibbs = list(ndraws = 200))
+  )
+
+  expect_no_warning(out <- forecast(estimates, dates))
+  # the first period uses the last observed value of a
+  expect_identities_hold(out, estimates$sys_eq$identities)
+})
+
+test_that("restrictions as ts, date or horizon give the same forecast", {
+  skip_on_cran()
+  dates <- list(
+    estimation = list(start = c(1977, 1), end = c(2019, 4)),
+    forecast = list(start = c(2023, 2), end = c(2025, 4))
+  )
+
+  equations <- "manufacturing ~ world_gdp + manufacturing.L(1) + manufacturing.L(2),
+      service ~ population + gdp,
+      gdp == 0.5*manufacturing + 0.5*service"
+  exogenous_variables <- c("world_gdp", "population")
+  sys_eq <- system_of_equations(equations, exogenous_variables)
+
+  ts_data <- simulated_data$ts_data
+  dates_current <- c(2023, 1)
+  ts_data[sys_eq$endogenous_variables] <- lapply(
+    sys_eq$endogenous_variables,
+    function(x) stats::window(ts_data[[x]], end = dates_current)
+  )
+
+  est <- withr::with_seed(
+    7,
+    estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
+  )
+  run <- function(restrictions) {
+    forecast(est, dates,
+      restrictions = restrictions, options = list(approximate = TRUE)
+    )$mean
+  }
+
+  by_horizon <- run(list(
+    manufacturing = list(value = c(0.5, 0.7), horizon = c(2, 3)),
+    service = list(value = 0.2, horizon = 1)
+  ))
+  by_ts <- run(list(
+    manufacturing = stats::ts(c(0.5, 0.7), start = c(2023, 3), frequency = 4),
+    service = stats::ts(0.2, start = c(2023, 2), frequency = 4)
+  ))
+  by_date <- run(list(
+    manufacturing = list(date = list(c(2023, 3), c(2023, 4)), value = c(0.5, 0.7)),
+    service = list(date = 2023.25, value = 0.2)
+  ))
+
+  expect_equal(by_horizon$manufacturing[2:3], c(0.5, 0.7))
+  expect_equal(by_ts, by_horizon)
+  expect_equal(by_date, by_horizon)
+})
+
+estimate_adjustment_model <- function(equations, estimation_end = c(2019, 4),
+                                      data_end = list()) {
+  dates <- list(
+    estimation = list(start = c(1977, 1), end = estimation_end),
+    forecast = list(start = c(2023, 2), end = c(2024, 1))
+  )
+  sys_eq <- system_of_equations(equations, c("world_gdp", "population"))
+
+  # endogenous data end in 2023 Q1, or earlier as given in data_end
+  ts_data <- simulated_data$ts_data
+  ts_data[sys_eq$endogenous_variables] <- lapply(
+    sys_eq$endogenous_variables,
+    function(x) {
+      end <- if (is.null(data_end[[x]])) c(2023, 1) else data_end[[x]]
+      stats::window(ts_data[[x]], end = end)
+    }
+  )
+
+  est <- withr::with_seed(
+    7,
+    estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 100)))
+  )
+  list(est = est, dates = dates)
+}
+
+test_that("adjustments shift the residuals of the adjusted equation", {
+  skip_on_cran()
+  # without lags, an adjustment only acts in its own period
+  model <- estimate_adjustment_model(
+    "manufacturing ~ world_gdp,
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  )
+  est <- model$est
+  dates <- model$dates
+
+  adjustments <- list(
+    service = list(value = c(1, -0.5), horizon = c(1, 3))
+  )
+  base <- forecast(est, dates, options = list(approximate = TRUE))
+  out <- forecast(est, dates,
+    adjustments = adjustments, options = list(approximate = TRUE)
+  )
+
+  # the unadjusted forecast is the forecast without adjustments
+  expect_equal(out$unadjusted$mean, base$mean)
+  expect_equal(out$unadjusted$median, base$median)
+
+  # a shift a of the structural residuals moves y by solve(t(gamma), a),
+  # with gamma including the identity weights
+  gamma <- construct_posterior(
+    est$sys_eq,
+    extract_estimates_from_draws(est$sys_eq, est$estimates),
+    find_phi_positions(est$sys_eq)
+  )$gamma_matrix
+  shift <- matrix(0, 3, 4, dimnames = list(colnames(gamma), NULL))
+  shift["service", ] <- c(1, 0, -0.5, 0)
+  effect <- solve(t(gamma), shift)
+  for (variable in colnames(gamma)) {
+    expect_equal(
+      as.numeric(out$mean[[variable]] - base$mean[[variable]]),
+      as.numeric(effect[variable, ]),
+      tolerance = 1e-10
+    )
+  }
+  # the identity still holds
+  expect_equal(
+    as.numeric(out$mean$gdp),
+    0.5 * as.numeric(out$mean$manufacturing) + 0.5 * as.numeric(out$mean$service)
+  )
+
+  # the applied adjustments are stored per variable and forecast quarter
+  expect_named(out$adjustments, "service")
+  expect_equal(
+    out$adjustments$service,
+    stats::ts(c(1, 0, -0.5, 0), start = c(2023, 2), frequency = 4)
+  )
+  expect_identical(out$adjustments_spec, adjustments)
+
+  # without adjustments there is nothing to compare
+  expect_null(base$unadjusted)
+  expect_null(base$adjustments)
+})
+
+test_that("decaying adjustments propagate through the dynamics", {
+  skip_on_cran()
+  model <- estimate_adjustment_model(
+    "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  )
+  est <- model$est
+  dates <- model$dates
+
+  # given as dates, starting in the second forecast quarter
+  adjustments <- list(
+    manufacturing = list(value = 0.8, decay = 0.5, date = c(2023, 3))
+  )
+  out <- forecast(est, dates,
+    adjustments = adjustments, options = list(approximate = TRUE)
+  )
+
+  expect_equal(
+    out$adjustments$manufacturing,
+    stats::ts(c(0, 0.8, 0.4, 0.2), start = c(2023, 2), frequency = 4)
+  )
+  effect <- out$mean$manufacturing - out$unadjusted$mean$manufacturing
+  expect_equal(effect[1], 0)
+  expect_equal(effect[2], 0.8, tolerance = 1e-10)
+  # later quarters add the lagged effect to the adjustment of the quarter
+  phi <- extract_estimates_from_draws(est$sys_eq, est$estimates)$beta_matrix[
+    "manufacturing.L(1)", "manufacturing"
+  ]
+  expect_equal(effect[3], 0.4 + phi * 0.8, tolerance = 1e-10)
+  # the effect reaches the other equations
+  expect_true(all(abs(out$mean$gdp - out$unadjusted$mean$gdp)[2:4] > 0))
+})
+
+test_that("density forecasts keep the unadjusted draws", {
+  skip_on_cran()
+  model <- estimate_adjustment_model(
+    "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  )
+  est <- model$est
+  dates <- model$dates
+  adjustments <- list(
+    service = stats::ts(c(0.5, 0.5), start = c(2023, 2), frequency = 4)
+  )
+
+  base <- withr::with_seed(3, forecast(est, dates, options = list(probs = c(0.1, 0.9))))
+  out <- withr::with_seed(3, forecast(est, dates,
+    adjustments = adjustments, options = list(probs = c(0.1, 0.9))
+  ))
+
+  # same shocks: the unadjusted part equals the forecast without adjustments
+  expect_equal(out$unadjusted$mean, base$mean)
+  expect_equal(out$unadjusted$quantiles, base$quantiles)
+  expect_true(out$mean$service[1] > base$mean$service[1])
+  # the adjusted draws satisfy the identity
+  expect_identities_hold(out, est$sys_eq$identities)
+})
+
+test_that("density forecasts fill the ragged edge in each draw", {
+  skip_on_cran()
+  testthat::local_mocked_bindings(
+    readline = function(...) "y",
+    .package = "base"
+  )
+  equations <- "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  # estimate() fills manufacturing and gdp in 2022 Q4, forecast() fills all
+  # variables in 2023 Q1
+  model <- estimate_adjustment_model(
+    equations,
+    estimation_end = c(2022, 4),
+    data_end = list(
+      manufacturing = c(2022, 3), gdp = c(2022, 3), service = c(2022, 4)
+    )
+  )
+  est <- model$est
+  restrictions <- list(service = list(value = 0.5, date = c(2023, 2)))
+
+  # each draw starts after 2022 Q3; the observed value of service in 2022 Q4
+  # and the restriction, two quarters later, are restrictions
+  captured <- NULL
+  original <- forecast_sem
+  testthat::with_mocked_bindings(
+    expect_error(
+      forecast(est, model$dates, restrictions = restrictions),
+      "captured"
+    ),
+    # conditional_fill() calls it before, without fill_periods
+    forecast_sem = function(...) {
+      args <- list(...)
+      if (is.null(args$fill_periods)) {
+        return(original(...))
+      }
+      captured <<- args
+      stop("captured")
+    }
+  )
+  observed <- as.numeric(stats::window(
+    rate(simulated_data$ts_data$service),
+    start = c(2022, 4), end = c(2022, 4)
+  ))
+  expect_equal(
+    captured[[3]],
+    list(service = list(horizon = c(1, 3), value = c(observed, 0.5)))
+  )
+  expect_equal(nrow(captured[[4]]), sum(stats::time(est$y_matrix) <= 2022.5))
+  expect_equal(captured[[6]], 6)
+  expect_equal(captured$fill_periods, 2)
+
+  out <- withr::with_seed(3, forecast(est, model$dates, restrictions = restrictions))
+  expect_equal(stats::start(out$mean$service), c(2023, 2))
+  for (draw in out$forecasts) {
+    expect_equal(stats::start(draw), c(2023, 2))
+    expect_equal(nrow(draw), 4)
+    expect_equal(unname(draw[1, "service"]), 0.5)
+  }
+  expect_identities_hold(out, est$sys_eq$identities)
+
+  # adjustments start at the forecast, after the filled quarters
+  out <- withr::with_seed(3, forecast(est, model$dates,
+    adjustments = list(service = list(value = 0.5, horizon = 1))
+  ))
+  expect_equal(
+    out$adjustments$service,
+    stats::ts(c(0.5, 0, 0, 0), start = c(2023, 2), frequency = 4)
+  )
+  expect_true(out$mean$service[1] > out$unadjusted$mean$service[1])
+
+  # filled once with approximate = TRUE, as before
+  out <- forecast(est, model$dates, options = list(approximate = TRUE))
+  expect_equal(stats::start(out$mean$service), c(2023, 2))
+})
+
+test_that("the ragged edge is filled when an identity and its components are observed", {
+  skip_on_cran()
+  equations <- "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + gdp,
+    consumption ~ world_gdp + consumption.L(1),
+    gdp == 0.5*manufacturing + 0.5*service"
+  # only consumption ends in 2022 Q4; gdp is implied by its components
+  model <- estimate_adjustment_model(
+    equations,
+    data_end = list(consumption = c(2022, 4))
+  )
+
+  out <- forecast(model$est, model$dates, options = list(approximate = TRUE))
+  expect_length(out$mean$consumption, 4)
+  out <- withr::with_seed(3, forecast(model$est, model$dates))
+  expect_length(out$mean$consumption, 4)
+
+  # service is missing as well, so the observed gdp determines it
+  model <- estimate_adjustment_model(
+    equations,
+    data_end = list(consumption = c(2022, 4), service = c(2022, 4))
+  )
+  out <- forecast(model$est, model$dates, options = list(approximate = TRUE))
+  observed <- function(x) {
+    as.numeric(stats::window(rate(simulated_data$ts_data[[x]]),
+      start = c(2023, 1), end = c(2023, 1)
+    ))
+  }
+  filled <- as.numeric(stats::window(out$ts_data$service,
+    start = c(2023, 1), end = c(2023, 1)
+  ))
+  expect_equal(filled, 2 * observed("gdp") - observed("manufacturing"))
+
+  # estimate() fills 2023 Q1 as well, and each draw fills it again, with a
+  # restriction of the user after it
+  testthat::local_mocked_bindings(
+    readline = function(...) "y",
+    .package = "base"
+  )
+  model <- estimate_adjustment_model(
+    equations,
+    estimation_end = c(2023, 1),
+    data_end = list(consumption = c(2022, 4))
+  )
+  out <- withr::with_seed(3, forecast(model$est, model$dates,
+    restrictions = list(gdp = list(value = 0.5, horizon = 1))
+  ))
+  for (draw in out$forecasts) {
+    expect_equal(unname(draw[1, "gdp"]), 0.5)
+  }
+})
+
+test_that("restrictions and adjustments cannot be combined", {
+  skip_on_cran()
+  model <- estimate_adjustment_model(
+    "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  )
+  # different variables, still rejected before the draws
+  expect_error(
+    forecast(model$est, model$dates,
+      restrictions = list(manufacturing = list(value = 0.5, horizon = 2)),
+      adjustments = list(service = list(value = 0.3, horizon = 1))
+    ),
+    "cannot be combined"
+  )
+})
+
+test_that("adjustments on identities fail before the draws", {
+  skip_on_cran()
+  model <- estimate_adjustment_model(
+    "manufacturing ~ world_gdp,
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  )
+
+  expect_error(
+    forecast(model$est, model$dates,
+      adjustments = list(gdp = list(value = 0.5, horizon = 1))
+    ),
+    "identit"
+  )
+  expect_error(
+    forecast(model$est, model$dates,
+      adjustments = list(service = list(date = c(2025, 1), value = 0.5))
+    ),
+    "Invalid adjustment"
+  )
+})
+
+test_that("init = 'last' starts a decaying adjustment at the last residual", {
+  skip_on_cran()
+  equations <- "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  adjustments <- list(service = list(init = "last", decay = 0.5))
+
+  # estimated up to the quarter before the forecast
+  model <- estimate_adjustment_model(equations, estimation_end = c(2023, 1))
+  last <- as.numeric(utils::tail(residuals(model$est)$service, 1))
+  out <- forecast(model$est, model$dates,
+    adjustments = adjustments, options = list(approximate = TRUE)
+  )
+  expect_equal(
+    out$adjustments$service,
+    stats::ts(last * 0.5^(0:3), start = c(2023, 2), frequency = 4)
+  )
+  expect_identical(out$adjustments_spec, adjustments)
+  given <- forecast(model$est, model$dates,
+    adjustments = list(service = list(value = last, decay = 0.5)),
+    options = list(approximate = TRUE)
+  )
+  expect_equal(out$mean, given$mean)
+
+  # estimated up to 2019 Q4: the residual of 2023 Q1 uses the estimated
+  # coefficients and the data of that quarter
+  model <- estimate_adjustment_model(equations)
+  coefficients <- extract_estimates_from_draws(model$est$sys_eq, model$est$estimates)
+  rates <- function(x) as.numeric(stats::window(rate(x), start = c(2023, 1), end = c(2023, 1)))
+  data <- simulated_data$ts_data
+  gamma <- coefficients$gamma_matrix[, "service"]
+  beta <- coefficients$beta_matrix[, "service"]
+  expected <- rates(data$service) + gamma[["gdp"]] * rates(data$gdp) -
+    beta[["constant"]] - beta[["population"]] * rates(data$population)
+  out <- forecast(model$est, model$dates,
+    adjustments = adjustments, options = list(approximate = TRUE)
+  )
+  expect_equal(as.numeric(out$adjustments$service[1]), expected)
+})
+
+test_that("init = 'last' fails where the last residual would be filled", {
+  skip_on_cran()
+  equations <- "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  # service is observed one quarter less than the others
+  model <- estimate_adjustment_model(equations, data_end = list(service = c(2022, 4)))
+
+  expect_error(
+    forecast(model$est, model$dates,
+      adjustments = list(service = list(init = "last", decay = 0.5)),
+      options = list(approximate = TRUE)
+    ),
+    "service.*2022 Q4"
+  )
+  # manufacturing does not depend on service in the same quarter
+  expect_no_error(
+    forecast(model$est, model$dates,
+      adjustments = list(manufacturing = list(init = "last", decay = 0.5)),
+      options = list(approximate = TRUE)
+    )
+  )
+
+  # estimates from before the last observed periods were stored
+  est <- model$est
+  est$observed_end <- NULL
+  expect_error(
+    forecast(est, model$dates,
+      adjustments = list(manufacturing = list(init = "last", decay = 0.5)),
+      options = list(approximate = TRUE)
+    ),
+    "Re-estimate"
+  )
+})
+
+test_that("restrictions on an identity and all its components error", {
   skip_on_cran()
   dates <- list(
     estimation = list(start = c(1977, 1), end = c(2019, 4)),
@@ -1150,28 +1743,98 @@ test_that("conflicting restrictions on identity error", {
     estimate(ts_data, sys_eq, dates, options = list(gibbs = list(ndraws = 200)))
   )
 
-  base <- withr::with_seed(7, forecast(est, dates))
-
   restrictions <- list(
-    manufacturing = list(value = base$mean$manufacturing[1], horizon = 1),
-    service = list(value = base$mean$service[1], horizon = 1),
-    gdp = list(value = base$mean$gdp[1] + 1, horizon = 1)
+    manufacturing = list(value = 0.4, horizon = 1),
+    service = list(value = 0.6, horizon = 1),
+    gdp = list(value = 0.5 * 0.4 + 0.5 * 0.6, horizon = 1)
+  )
+  message <- "\"gdp\" and its components \"manufacturing\" and \"service\" at horizon 1"
+
+  # consistent or not, before the draws and with or without approximate
+  expect_error(
+    forecast(est, dates,
+      restrictions = restrictions, options = list(approximate = TRUE)
+    ),
+    message
+  )
+  expect_error(forecast(est, dates, restrictions = restrictions), message)
+  restrictions$gdp$value <- restrictions$gdp$value + 1
+  expect_error(forecast(est, dates, restrictions = restrictions), message)
+
+  # the identity and one component determine the other
+  out <- forecast(est, dates,
+    restrictions = restrictions[c("manufacturing", "gdp")],
+    options = list(approximate = TRUE)
+  )
+  expect_equal(as.numeric(out$mean$gdp[1]), 1.5)
+  expect_equal(as.numeric(out$mean$service[1]), 2 * 1.5 - 0.4)
+  # in different periods they do not determine each other
+  restrictions$gdp$horizon <- 2
+  expect_no_error(forecast(est, dates,
+    restrictions = restrictions, options = list(approximate = TRUE)
+  ))
+})
+
+test_that("restrictions on identities with lags account for the ragged edge", {
+  skip_on_cran()
+  equations <- "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + service.L(1),
+    gdp == 0.5*manufacturing + 0.5*service.L(1)"
+  restrictions <- list(
+    manufacturing = list(value = 0.4, horizon = 1),
+    gdp = list(value = 0.1, horizon = 1)
   )
 
-  expect_error(
-    withr::with_seed(7, forecast(est, dates,
-      restrictions = restrictions,
-      options = list(approximate = TRUE)
-    )),
-    "singular"
+  # service and gdp are missing in 2023 Q1, so the lag of service in 2023 Q2
+  # is filled in each draw, and the restriction on gdp fixes it
+  model <- estimate_adjustment_model(
+    equations,
+    data_end = list(service = c(2022, 4), gdp = c(2022, 4))
   )
+  out <- withr::with_seed(3, forecast(model$est, model$dates,
+    restrictions = restrictions
+  ))
+  for (draw in out$forecasts) {
+    expect_equal(unname(draw[1, c("manufacturing", "gdp")]), c(0.4, 0.1))
+  }
+
+  # service is observed in 2023 Q1, so the restriction on gdp in 2023 Q2 is
+  # redundant; the horizon is the one of the restriction
+  model <- estimate_adjustment_model(
+    equations,
+    data_end = list(manufacturing = c(2022, 4))
+  )
+  message <- "\"gdp\" and its components \"manufacturing\" at horizon 1"
+  expect_error(
+    forecast(model$est, model$dates, restrictions = restrictions),
+    message
+  )
+  expect_error(
+    forecast(model$est, model$dates,
+      restrictions = restrictions, options = list(approximate = TRUE)
+    ),
+    message
+  )
+})
+
+test_that("failed forecast draws are reported once", {
+  skip_on_cran()
+  model <- estimate_adjustment_model(
+    "manufacturing ~ world_gdp,
+    service ~ population + gdp,
+    gdp == 0.5*manufacturing + 0.5*service"
+  )
+
   # the per-draw error is reported once, with its cause and the draw count
-  err <- expect_error(
-    withr::with_seed(7, forecast(est, dates, restrictions = restrictions)),
-    "All forecast draws failed.*100 of 100 draws: .*singular"
+  err <- testthat::with_mocked_bindings(
+    expect_error(
+      forecast(model$est, model$dates),
+      "All forecast draws failed.*50 of 50 draws: .*draw failed"
+    ),
+    forecast_draw = function(...) cli::cli_abort("draw failed")
   )
   # and chained as parent, including the backtrace of the failed draw
-  expect_match(conditionMessage(err$parent), "singular")
+  expect_match(conditionMessage(err$parent), "draw failed")
   expect_false(is.null(err$parent$trace))
 })
 
@@ -1382,4 +2045,184 @@ test_that("forecast dates incomplete", {
     )
   )
   expect_error(forecast(estimates, dates), "Invalid")
+})
+
+#' Estimates of an aggregate of two components with data from 1990 Q1 until
+#' `data_end`, and the simulated volumes and nominal values.
+estimate_chain_link_model <- function(data_end,
+                                      identity = "y == (n_a/n_y)*a + (n_m/n_y)*m") {
+  set.seed(5)
+  n <- 4 * (data_end[1] - 1990) + data_end[2]
+  walk <- function(scale) scale * exp(cumsum(rnorm(n, 0.005, 0.01)))
+  quantities <- cbind(a = walk(100), m = walk(50))
+  prices <- cbind(a = walk(1), m = walk(1))
+  nominal <- prices * quantities
+  as_level <- function(x) {
+    ets(x,
+      start = c(1990, 1), frequency = 4,
+      series_type = "level", method = "percentage"
+    )
+  }
+  ts_data <- list(
+    a = as_level(quantities[, "a"]),
+    m = as_level(quantities[, "m"]),
+    y = as_level(rowSums(quantities)),
+    n_a = as_level(nominal[, "a"]),
+    n_m = as_level(nominal[, "m"]),
+    n_y = as_level(rowSums(nominal))
+  )
+  sys_eq <- system_of_equations(paste("a ~ a.L(1), m ~ m.L(1),", identity))
+  forecast_start <- if (data_end[2] == 4) {
+    c(data_end[1] + 1, 1)
+  } else {
+    c(data_end[1], data_end[2] + 1)
+  }
+  dates <- list(
+    estimation = list(start = c(1991, 1), end = data_end),
+    forecast = list(start = forecast_start, end = c(2021, 4))
+  )
+  est <- withr::with_seed(7, estimate(ts_data, sys_eq, dates,
+    options = list(gibbs = list(ndraws = 50))
+  ))
+  list(
+    est = est, dates = dates, ts_data = ts_data,
+    quantities = quantities, nominal = nominal
+  )
+}
+
+test_that("chain-linked weights keep the forecast at the prices of the base year", {
+  skip_on_cran()
+  model <- estimate_chain_link_model(c(2019, 2))
+
+  out <- forecast(model$est, model$dates,
+    options = list(approximate = TRUE, weights = "chain_linked")
+  )
+
+  # The data end in 2019 Q2, so the forecast is valued at the prices of 2018,
+  # the last complete year: the nominal value over the volume of each
+  # component.
+  in_2018 <- 113:116
+  price <- colSums(model$nominal[in_2018, ]) / colSums(model$quantities[in_2018, ])
+  fixed_price <- as.numeric(
+    price[["a"]] * level(out$mean$a) + price[["m"]] * level(out$mean$m)
+  )
+  growth <- 100 * (fixed_price[-1] / fixed_price[-length(fixed_price)] - 1)
+  expect_equal(as.numeric(out$mean$y), growth)
+
+  # the weights of each period, without a link
+  weights <- out$weights$mean$y
+  expect_identical(colnames(weights), c("a", "m", "link"))
+  expect_equal(stats::start(weights), c(2019, 3))
+  expect_equal(as.numeric(weights[, "link"]), rep(0, 10))
+  start <- chain_link_start(
+    model$ts_data, model$est$sys_eq$identities$y, 2019.5
+  )
+  expect_equal(weights[1, c("a", "m")], start$weights)
+  # later weights follow the median forecast
+  expect_equal(out$weights$median$y[1, ], weights[1, ])
+  expect_false(isTRUE(all.equal(out$weights$median$y, weights)))
+})
+
+test_that("chain-linked weights link the first quarter after a complete year", {
+  skip_on_cran()
+  model <- estimate_chain_link_model(c(2019, 4))
+
+  out <- forecast(model$est, model$dates,
+    options = list(approximate = TRUE, weights = "chain_linked")
+  )
+
+  # In 2020, the forecast equals the aggregate chain-linked with annual
+  # overlap: valued at the prices of 2019, linked to 2018 prices in Q1.
+  levels <- lapply(c(a = "a", m = "m"), function(component) {
+    observed <- model$quantities[, component]
+    forecast <- as.numeric(level(out$mean[[component]]))[-1]
+    stats::ts(c(observed, forecast), start = c(1990, 1), frequency = 4)
+  })
+  shares <- annual_shares(model$ts_data, model$est$sys_eq$identities$y$expressions)
+  aggregate <- chain_link(levels, shares)
+  growth <- 100 * (aggregate / stats::lag(aggregate, -1) - 1)
+  expect_equal(
+    as.numeric(out$mean$y)[1:4],
+    as.numeric(stats::window(growth, start = c(2020, 1), end = c(2020, 4)))
+  )
+  link <- out$weights$mean$y[, "link"]
+  expect_true(link[1] != 0)
+  expect_equal(as.numeric(link[-1]), rep(0, 7))
+})
+
+test_that("chain-linked weights work with the weight on the left-hand side", {
+  skip_on_cran()
+  options <- list(approximate = TRUE, weights = "chain_linked")
+  long <- estimate_chain_link_model(c(2019, 4))
+  short <- estimate_chain_link_model(c(2019, 4),
+    identity = "(n_y)*y == (n_a)*a + (n_m)*m"
+  )
+
+  expected <- forecast(long$est, long$dates, options = options)
+  out <- forecast(short$est, short$dates, options = options)
+
+  expect_equal(out$mean, expected$mean)
+  expect_equal(out$weights, expected$weights)
+})
+
+test_that("chain-linked weights of density forecasts are kept per draw", {
+  skip_on_cran()
+  model <- estimate_chain_link_model(c(2019, 2))
+
+  out <- withr::with_seed(3, forecast(model$est, model$dates,
+    options = list(weights = "chain_linked")
+  ))
+  # the identity holds with the weights of each draw and period
+  expect_identities_hold(out, model$est$sys_eq$identities)
+
+  draw_weights <- lapply(out$forecasts, function(draw) attr(draw, "weights")$y)
+  expect_length(draw_weights, length(out$forecasts))
+  # the weights follow the forecast of each draw
+  expect_false(isTRUE(all.equal(draw_weights[[1]], draw_weights[[2]])))
+  expect_equal(
+    as.numeric(out$weights$mean$y),
+    as.numeric(Reduce(`+`, draw_weights) / length(draw_weights))
+  )
+})
+
+test_that("chain-linked weights cannot be used with restrictions yet", {
+  skip_on_cran()
+  model <- estimate_chain_link_model(c(2019, 2))
+
+  expect_error(
+    forecast(model$est, model$dates,
+      restrictions = list(a = list(value = 0.5, horizon = 1)),
+      options = list(approximate = TRUE, weights = "chain_linked")
+    ),
+    "restrictions or a ragged edge"
+  )
+})
+
+test_that("chain-linked weights need components of the same period", {
+  skip_on_cran()
+  model <- estimate_chain_link_model(c(2019, 2),
+    identity = "y == (n_a/n_y)*a + (n_m/n_y)*m.L(1)"
+  )
+
+  expect_error(
+    forecast(model$est, model$dates,
+      options = list(approximate = TRUE, weights = "chain_linked")
+    ),
+    "m.L(1)",
+    fixed = TRUE
+  )
+})
+
+test_that("chain-linked weights cannot be used with dates$weights", {
+  skip_on_cran()
+  model <- estimate_chain_link_model(c(2019, 2))
+  dates <- model$dates
+  dates$weights <- 2017
+
+  expect_error(
+    forecast(model$est, dates,
+      options = list(approximate = TRUE, weights = "chain_linked")
+    ),
+    "dates\\$weights"
+  )
 })

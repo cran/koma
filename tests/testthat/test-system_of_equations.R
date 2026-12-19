@@ -44,8 +44,8 @@ test_that("system_of_equations", {
   expected_identities <-
     list(gdp = list(
       equation = "gdp==0.6*manufacturing+0.4*service",
-      components = list(manufacturing = "theta6_4", service = "theta6_5"),
-      weights = list(theta6_4 = 0.6, theta6_5 = 0.4),
+      components = list(manufacturing = "theta_gamma6_4", service = "theta_gamma6_5"),
+      weights = list(theta_gamma6_4 = 0.6, theta_gamma6_5 = 0.4),
       matrix = c("gamma", "gamma")
     ))
   expect_identical(
@@ -56,7 +56,7 @@ test_that("system_of_equations", {
     "1", "0", "0", "0", "0", "-gamma1_6", "0", "1", "0",
     "0", "0", "-gamma2_6", "0", "0", "1", "0", "0", "0", "0", "0",
     "0", "1", "0", "0", "0", "0", "0", "0", "1", "-gamma5_6", "0",
-    "0", "0", "-theta6_4", "-theta6_5", "1"
+    "0", "0", "-theta_gamma6_4", "-theta_gamma6_5", "1"
   ), dim = c(6L, 6L), dimnames = list(
     c(
       "consumption", "investment", "current_account", "manufacturing",
@@ -118,6 +118,55 @@ test_that("system_of_equations", {
   format(result)
 })
 
+test_that("format.koma_seq shows the priors stored in the system", {
+  equations <- "consumption ~ {0,1000}1 + {0.4,0.1}gdp + consumption.L(1:2) + {3,0.001},
+gdp == 0.5*consumption + 0.5*x"
+  result <- system_of_equations(equations, exogenous_variables = "x")
+  out <- cli::ansi_strip(format(result))
+
+  expect_match(
+    out[1],
+    "~  {0, 1000} constant + {0.4, 0.1} gdp + consumption.L(1) + consumption.L(2) + {3, 0.001}",
+    fixed = TRUE
+  )
+  # identities have no priors and are printed as before
+  expect_match(out[2], "== 0.5 * consumption + 0.5 * x", fixed = TRUE)
+
+  # priors changed after the system was created show up in the print
+  result$priors[[1]][["consumption.L(1)"]] <- list(0.9, 10)
+  result$priors[[1]]$gdp <- NULL
+  out <- cli::ansi_strip(format(result))
+  expect_match(
+    out[1],
+    "~  {0, 1000} constant + gdp + {0.9, 10} consumption.L(1) + consumption.L(2) + {3, 0.001}",
+    fixed = TRUE
+  )
+})
+
+test_that("format.koma_seq shows the equation settings stored in the system", {
+  equations <- "consumption ~ gdp + {3,0.001} [tau=1.2, ndraws=100],
+service ~ gdp,
+gdp == 0.5*consumption + 0.5*service"
+  result <- system_of_equations(equations)
+  out <- cli::ansi_strip(format(result))
+
+  expect_match(
+    out[1], "~  constant + gdp + {3, 0.001} [tau = 1.2, ndraws = 100]",
+    fixed = TRUE
+  )
+  # equations without settings are printed as before
+  expect_match(out[2], "~  constant \\+ gdp\\s*$")
+  expect_match(out[3], "== 0.5 * consumption + 0.5 * service", fixed = TRUE)
+
+  # settings changed after the system was created show up in the print
+  result$equation_settings$consumption <- list()
+  result$equation_settings$service <- list(tau = 0.5)
+  out <- cli::ansi_strip(format(result))
+  expect_match(out[1], "~  constant + gdp + {3, 0.001}", fixed = TRUE)
+  expect_no_match(out[1], "[", fixed = TRUE)
+  expect_match(out[2], "~  constant + gdp [tau = 0.5]", fixed = TRUE)
+})
+
 test_that("system_of_equation", {
   # returns without error when already processed equations are given as input
   equations <- c(
@@ -138,6 +187,26 @@ test_that("system_of_equations stores omitted exogenous variables as character(0
 
   expect_identical(result$exogenous_variables, character(0))
   expect_identical(result$total_exogenous_variables, c("constant", "y.L(1)"))
+})
+
+test_that("system_of_equations continues a line that ends in an operator", {
+  one_line <- system_of_equations(
+    "a ~ b + a.L(1), b ~ b.L(1), y == 0.5*a + 0.5*b - 0.2*b.L(1)"
+  )
+
+  wrapped <- c(
+    "a ~ b + a.L(1), b ~ b.L(1), y ==\n  0.5*a + 0.5*b - 0.2*b.L(1)",
+    "a ~ b + a.L(1), b ~ b.L(1), y == 0.5*a +\n  0.5*b - 0.2*b.L(1)",
+    "a ~ b +\n  a.L(1), b ~ b.L(1), y == 0.5*a + 0.5*b - 0.2*b.L(1)",
+    "a ~\n  b + a.L(1), b ~ b.L(1), y == 0.5*a + 0.5*b - 0.2*b.L(1)",
+    "a ~ b + a.L(1), b ~ b.L(1), y == 0.5*a + 0.5*b -\n  0.2*b.L(1)",
+    "a ~ b + a.L(1), b ~ b.L(1), y == 0.5*\n  a + 0.5*b - 0.2*b.L(1)",
+    "a ~ b + a.L(1)\nb ~ b.L(1)\ny == 0.5*a +\n  0.5*b - 0.2*b.L(1)",
+    "a ~ b + a.L(1)\r\nb ~ b.L(1)\r\ny == 0.5*a +\r\n  0.5*b - 0.2*b.L(1)"
+  )
+  for (equations in wrapped) {
+    expect_equal(system_of_equations(equations), one_line, info = equations)
+  }
 })
 
 test_that("system_of_equations requires at least one equation", {
@@ -386,6 +455,31 @@ test_that("system_of_equations, with equation specific settings", {
   )
 
   expect_equal(result$equation_settings, expected_equation_settings)
+})
+
+test_that("system_of_equations warns on unknown equation settings", {
+  # unsupported option
+  equations <- "consumption ~ gdp + consumption.L(1) [dates = list(estimation = list(start = c(1980, 1)))],
+    gdp == 1*consumption"
+  expect_warning(
+    system_of_equations(equations, character()),
+    "dates.*consumption"
+  )
+
+  # typo of a known option
+  equations <- "investment ~ gdp + investment.L(1) [ndraw = 100, tau = 1.2],
+    gdp == 1*investment"
+  expect_warning(
+    system_of_equations(equations, character()),
+    "ndraw.*investment"
+  )
+})
+
+test_that("system_of_equations, known equation settings do not warn", {
+  equations <- "consumption ~ gdp + consumption.L(1) [ndraws = 100, burnin_ratio = 0.3, nstore = 2, tau = 1.2, acceptance_prob = c(0.2, 0.7)],
+    gdp == 1*consumption"
+
+  expect_no_warning(system_of_equations(equations, character()))
 })
 
 test_that("parse_equation, with intercept", {
@@ -981,6 +1075,59 @@ test_that("get_weights with lags", {
   expect_equal(result, expected_result)
 })
 
+test_that("get_weights separates a variable from its own lag", {
+  weights <- function(eq) unname(get_weights(eq)$gdp$weights)
+
+  expect_equal(weights("gdp==1*m-1*m.L(1)"), list(1, -1))
+  expect_equal(weights("gdp==0.5*m.L(1)+0.5*m"), list(0.5, 0.5))
+  expect_equal(weights("gdp==(nom_m/nom_gdp)*m-0.2*m.L(2)"), list("nom_m/nom_gdp", -0.2))
+})
+
+test_that("get_weights uses 1 for components without a weight", {
+  weights <- function(eq) unname(get_weights(eq)$gdp$weights)
+
+  expect_equal(weights("gdp==m+s"), list(1, 1))
+  expect_equal(weights("gdp==m-s"), list(1, -1))
+  expect_equal(weights("gdp==-m+0.5*s"), list(-1, 0.5))
+  expect_equal(weights("gdp==m-m.L(1)"), list(1, -1))
+  expect_equal(weights("gdp==m.L(1)+(nom_s/nom_gdp)*s"), list(1, "nom_s/nom_gdp"))
+})
+
+test_that("identities with own lags and without weights can be estimated", {
+  skip_on_cran()
+  dates <- list(
+    estimation = list(start = c(1977, 1), end = c(2019, 4)),
+    forecast = list(start = c(2023, 2), end = c(2024, 1))
+  )
+  sys_eq <- system_of_equations(
+    "manufacturing ~ world_gdp + manufacturing.L(1),
+    service ~ population + service.L(1),
+    gdp == manufacturing - manufacturing.L(1) + service",
+    c("world_gdp", "population")
+  )
+  expect_equal(unname(sys_eq$identities$gdp$weights), list(1, -1, 1))
+
+  ts_data <- simulated_data$ts_data
+  ts_data[sys_eq$endogenous_variables] <- lapply(
+    sys_eq$endogenous_variables,
+    function(x) stats::window(ts_data[[x]], end = c(2023, 1))
+  )
+  est <- withr::with_seed(7, estimate(
+    ts_data, sys_eq, dates,
+    options = list(gibbs = list(ndraws = 50))
+  ))
+  out <- forecast(est, dates, options = list(approximate = TRUE))
+  manufacturing <- as.numeric(out$mean$manufacturing)
+  last <- as.numeric(stats::window(
+    rate(simulated_data$ts_data$manufacturing),
+    start = c(2023, 1), end = c(2023, 1)
+  ))
+  expect_equal(
+    as.numeric(out$mean$gdp),
+    manufacturing - c(last, manufacturing[-4]) + as.numeric(out$mean$service)
+  )
+})
+
 test_that("get_weight_variables", {
   equations <- c(
     "gdp==0.3*manufacturing+(nom_service/nom_gdp)*service",
@@ -991,6 +1138,15 @@ test_that("get_weight_variables", {
   expected_result <- c("nom_gdp", "nom_manufacturing", "nom_service")
 
   expect_equal(result, expected_result)
+  expect_identical(get_weight_variables("gdp==0.3*manufacturing"), character(0))
+})
+
+test_that("system_of_equations names an invalid weight expression", {
+  expect_error(
+    system_of_equations("a ~ a.L(1), b ~ b.L(1), y == (n_a/)*a + (n_b/n_y)*b"),
+    "Invalid weight .*n_a/.* in equation .*y==",
+    class = "rlang_error"
+  )
 })
 
 test_that("parse_lags", {
@@ -1138,6 +1294,73 @@ test_that("expand_dummies throws a clear error for an invalid prefix", {
   expect_error(expand_dummies("y~x1+dummies(1covid,1:8)"), "Invalid.*dummies")
 })
 
+test_that("expand_lhs_weight divides every right-hand weight by the
+aggregate's weight", {
+  expect_equal(
+    expand_lhs_weight("(nx)*x==(na)*a+(nb)*b"),
+    "x==(na/nx)*a+(nb/nx)*b"
+  )
+  expect_equal(
+    expand_lhs_weight("(nx)*x==(na)*a-(nb)*b.L(1)"),
+    "x==(na/nx)*a-(nb/nx)*b.L(1)"
+  )
+  expect_equal(
+    expand_lhs_weight("(nx)*x==(na/pa)*a+(-nb)*b"),
+    "x==(na/pa/nx)*a+(-nb/nx)*b"
+  )
+})
+
+test_that("expand_lhs_weight leaves other equations unchanged", {
+  equations <- c("y~x1+x2", "x==(na/nx)*a+(nb/nx)*b", "d==a-a.L(1)")
+  expect_equal(expand_lhs_weight(equations), equations)
+})
+
+test_that("expand_lhs_weight requires a single variable as aggregate weight", {
+  expect_error(
+    expand_lhs_weight("(nx/px)*x==(na)*a+(nb)*b"),
+    "Invalid.*weight"
+  )
+  expect_error(
+    expand_lhs_weight("(0.5)*x==(na)*a+(nb)*b"),
+    "Invalid.*weight"
+  )
+})
+
+test_that("expand_lhs_weight requires a variable weight on every
+right-hand term", {
+  # unweighted term
+  expect_error(
+    expand_lhs_weight("(nx)*x==(na)*a+b"),
+    "Invalid.*weight"
+  )
+  # numeric weight
+  expect_error(
+    expand_lhs_weight("(nx)*x==(na)*a+(0.5)*b"),
+    "Invalid.*weight"
+  )
+  # compound weight that cannot be divided without nested parentheses
+  expect_error(
+    expand_lhs_weight("(nx)*x==(na+nc)*a+(nb)*b"),
+    "Invalid.*weight"
+  )
+})
+
+test_that("system_of_equations treats a weight on the left-hand side of an
+identity like dividing every right-hand weight by it", {
+  stochastic <- c("a~a.L(1)", "b~b.L(1)")
+  short <- system_of_equations(
+    c(stochastic, "(nx) * x == (na) * a + (nb) * b"),
+    character()
+  )
+  long <- system_of_equations(
+    c(stochastic, "x == (na/nx) * a + (nb/nx) * b"),
+    character()
+  )
+
+  expect_equal(short, long)
+  expect_equal(short$weight_variables, c("na", "nb", "nx"))
+})
+
 test_that("system_of_equations expands dummies() and requires the expanded
 names to be declared as exogenous", {
   equation <- "consp~ydispbr+consp.L(1)+dummies(covid,1:8)"
@@ -1171,6 +1394,34 @@ equation-specific setting", {
 
   expect_equal(result$equations, "y~constant+x1+covid_1+covid_2")
   expect_equal(result$equation_settings$y$tau, 1.2)
+})
+
+test_that("expand_dummies repeats a prior for every dummy", {
+  expect_equal(
+    expand_dummies("y~x1+{0,1}dummies(covid,1:2)"),
+    "y~x1+{0,1}covid_1+{0,1}covid_2"
+  )
+  # a prior on another term stays where it is
+  expect_equal(
+    expand_dummies("y~{2,3}x1+dummies(covid,1:2)"),
+    "y~{2,3}x1+covid_1+covid_2"
+  )
+})
+
+test_that("system_of_equations applies a prior to every dummy in dummies()", {
+  result <- system_of_equations(
+    "y ~ x1 + {0.5, 2} dummies(covid, 1:3)",
+    exogenous_variables = c("x1", paste0("covid_", 1:3))
+  )
+
+  expect_equal(
+    result$priors[[1]],
+    list(
+      covid_1 = list(0.5, 2),
+      covid_2 = list(0.5, 2),
+      covid_3 = list(0.5, 2)
+    )
+  )
 })
 
 test_that("no settings yields empty list", {

@@ -22,8 +22,7 @@ print(sys_eq)
 ## -----------------------------------------------------------------------------
 dates <- list(
   estimation = list(start = c(1990, 1), end = c(2020, 4)),
-  forecast = list(start = c(2021, 1), end = c(2023, 4)),
-  dynamic_weights = list(start = c(1990, 1), end = c(2020, 4))
+  forecast = list(start = c(2021, 1), end = c(2023, 4))
 )
 
 ## -----------------------------------------------------------------------------
@@ -56,6 +55,7 @@ real_ts_data$net_exports <- as_ets(klein$net_exports,
 )
 
 # To compute the weights in the model, we include the nominal series in the dataset as well.
+# The weights are the nominal shares of the last year that is complete for all series.
 nominal_series <- c(
   "n_gdp", "n_investment", "n_government", "n_government_wages",
   "n_taxes", "n_profits", "n_wages", "n_consumption"

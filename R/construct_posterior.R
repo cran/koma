@@ -79,21 +79,20 @@ construct_posterior <- function(sys_eq, estimate, phi_positions) {
   phi_matrix <- construct_phi(phi_positions, posterior$beta_matrix)
 
   sigma_matrix <- estimate$sigma_matrix
-  dimnames(sigma_matrix) <- dimnames(posterior$gamma_matrix)
-  gamma_matrix_inv <- solve(posterior$gamma_matrix)
-  omega_matrix <- t(gamma_matrix_inv) %*% sigma_matrix %*% gamma_matrix_inv
 
   # Validate Sigma matrix
   if (!is.matrix(sigma_matrix)) {
     cli::cli_abort(
-      "{.arg sigma_matrix} must be a matrix."
+      "{.arg sigma_matrix} must be a matrix.",
+      call = call
     )
   }
 
   if (nrow(sigma_matrix) != ncol(sigma_matrix)) {
     cli::cli_abort(
       "{.arg sigma_matrix} must be square. Found {nrow(sigma_matrix)} x
-     {ncol(sigma_matrix)}."
+     {ncol(sigma_matrix)}.",
+      call = call
     )
   }
 
@@ -101,10 +100,14 @@ construct_posterior <- function(sys_eq, estimate, phi_positions) {
     cli::cli_abort(
       "{.arg sigma_matrix} and {.arg gamma_matrix} have incompatible dimensions:
      Sigma is {nrow(sigma_matrix)} x {ncol(sigma_matrix)}, while Gamma is
-     {nrow(posterior$gamma_matrix)} x {ncol(posterior$gamma_matrix)}."
+     {nrow(posterior$gamma_matrix)} x {ncol(posterior$gamma_matrix)}.",
+      call = call
     )
   }
 
+  dimnames(sigma_matrix) <- dimnames(posterior$gamma_matrix)
+  gamma_matrix_inv <- solve(posterior$gamma_matrix)
+  omega_matrix <- t(gamma_matrix_inv) %*% sigma_matrix %*% gamma_matrix_inv
 
   id_idx <- match(names(sys_eq$identities),
     colnames(sigma_matrix),
@@ -130,7 +133,7 @@ construct_posterior <- function(sys_eq, estimate, phi_positions) {
 #'
 #' This function injects identity weights into the structural coefficient
 #' matrices. For each identity component, it finds the target entry encoded in
-#' the theta name (e.g., "theta6_4") and replaces the corresponding value in
+#' the theta name (e.g., "theta_gamma6_4") and replaces the corresponding value in
 #' \eqn{\Gamma} or \eqn{B}.
 #'
 #' @param identities A list of identity equations.
@@ -171,7 +174,7 @@ update_estimates_with_weights <- function(identities, gamma_matrix, beta_matrix)
       matrix <- identity_equation$matrix[[idx]]
       value_weight <- identity_equation$weights[[idx]]
 
-      indices <- gsub("[^0-9_]", "", character_weight)
+      indices <- sub("^[^0-9]*", "", character_weight)
       indices <- unlist(strsplit(indices, "_"))
       indices <- as.integer(indices)
       col_index <- indices[1]
@@ -198,6 +201,35 @@ update_estimates_with_weights <- function(identities, gamma_matrix, beta_matrix)
   list(
     gamma_matrix = gamma_matrix,
     beta_matrix = beta_matrix
+  )
+}
+
+#' System Matrices with Given Identity Weights
+#'
+#' Replaces the weights of identity components in the posterior and computes
+#' \eqn{\Gamma} and the reduced form of the system. With time-varying identity
+#' weights, [forecast_stepwise()] uses it to rebuild the system with the
+#' weights of each forecast period. The estimated coefficients and the other
+#' identity weights stay as they are.
+#'
+#' @param posterior Posterior system matrices from [construct_posterior()].
+#' @param weights A named list with one element per identity: a named numeric
+#' vector with the weights of its components.
+#' @inheritParams construct_posterior
+#'
+#' @return A list with `gamma_matrix`, \eqn{\Gamma} with the given weights,
+#' and `reduced_form`, as returned by [construct_reduced_form()].
+#' @keywords internal
+system_with_weights <- function(sys_eq, posterior, phi_positions, weights) {
+  identities <- update_identity_weights(lapply(weights, as.list), sys_eq$identities)
+  matrices <- update_estimates_with_weights(
+    identities, posterior$gamma_matrix, posterior$beta_matrix
+  )
+  matrices$phi_matrix <- construct_phi(phi_positions, matrices$beta_matrix)
+  companion <- construct_companion_matrix(matrices, sys_eq$exogenous_variables)
+  list(
+    gamma_matrix = matrices$gamma_matrix,
+    reduced_form = construct_reduced_form(companion)
   )
 }
 
@@ -248,40 +280,41 @@ construct_phi <- function(phi_positions, beta_matrix) {
 #' by [construct_phi()] for every draw.
 #'
 #' @param sys_eq A list containing the system of equations. Must
-#' include `$equations` with the equations of the system,
-#' `$endogenous_variables` with the names of the endogenous variables, and
-#' `$total_exogenous_variables` with the names of all exogenous variables.
+#' include `$endogenous_variables` with the names of the endogenous variables
+#' and `$character_beta_matrix` with the character beta matrix.
 #'
 #' @return A nested list indexed by lag, equation and endogenous variable,
-#' holding the row in the beta matrix and the row in \eqn{\Phi(\ell)}.
+#' holding the row in the beta matrix and the row in \eqn{\Phi(\ell)}. It has
+#' one entry for every lag up to the largest one, in order, so that
+#' [construct_phi()] returns \eqn{\Phi(1), \ldots, \Phi(L)} without gaps.
 #' @keywords internal
-find_phi_positions <- function(sys_eq) { # nolint: cyclomatic_complexity_linter
-  equations <- sys_eq$equations
+find_phi_positions <- function(sys_eq) {
   endogenous_variables <- sys_eq$endogenous_variables
-  exogenous_variables <- sys_eq$total_exogenous_variables
-  n <- length(endogenous_variables)
+  character_beta_matrix <- sys_eq$character_beta_matrix
+  if (is.null(character_beta_matrix)) {
+    cli::cli_abort(
+      "{.arg sys_eq} must contain {.field character_beta_matrix}."
+    )
+  }
 
-  #### Find lagged endogenous variables
-  indxl <- list()
-  for (jx in 1:n) {
-    for (ix in 1:n) {
-      # Find lagged endogenous variable
-      if (any(grepl(paste0("^", endogenous_variables[ix]), exogenous_variables))) {
-        # Position of endogenous variables in exogenous_variables vector
-        indx <- grep(paste0("^", endogenous_variables[ix]), exogenous_variables)
-        # Lagged endogenous variables ix
-        vlagi <- exogenous_variables[indx]
+  #### Find rows of the beta matrix that hold a lagged endogenous variable
+  regressors <- rownames(character_beta_matrix)
+  lag_pattern <- "^(.+)\\.L\\(([0-9]+)\\)$"
+  # Position of the lagged variable in endogenous_variables, NA if it is none
+  variables <- match(sub(lag_pattern, "\\1", regressors), endogenous_variables)
+  rows <- which(grepl(lag_pattern, regressors) & !is.na(variables))
+  if (length(rows) == 0) {
+    return(list())
+  }
+  lags <- sub(lag_pattern, "\\2", regressors)
 
-        gx <- 1
-        # Find if lagged endogenous variable present in equation jx
-        for (lx in regmatches(vlagi, regexpr("[0-9]", vlagi))) {
-          if (any(grepl(paste0(endogenous_variables[ix], ".L(", lx, ")"), equations[jx], fixed = TRUE))) {
-            indxl[[lx]][[as.character(jx)]][[as.character(ix)]] <-
-              c(indx[gx], ix)
-            gx <- gx + 1
-          }
-        }
-      }
+  indxl <- vector("list", max(as.integer(lags[rows])))
+  names(indxl) <- seq_along(indxl)
+  for (rx in rows) {
+    ix <- variables[rx]
+    # Find equations with the lagged endogenous variable
+    for (jx in which(character_beta_matrix[rx, ] != "0")) {
+      indxl[[lags[rx]]][[as.character(jx)]][[as.character(ix)]] <- c(rx, ix)
     }
   }
 

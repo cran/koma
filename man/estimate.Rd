@@ -29,7 +29,11 @@ estimate(
 \item{sys_eq}{A \code{koma_seq} object (\link{system_of_equations}) containing details
 about the system of equations used in the model.}
 
-\item{dates}{Key-value list for date ranges in various model operations.}
+\item{dates}{Key-value list for date ranges in various model operations.
+\code{dates$weights} optionally sets the period of the nominal shares used as
+identity weights: a year, e.g. \code{2017}, for the shares of the annual averages,
+or a year and quarter, e.g. \code{c(2017, 3)}, for the shares of that quarter.
+By default, the last year that is complete for all series of an identity.}
 
 \item{...}{Additional parameters.}
 
@@ -43,10 +47,9 @@ during estimation.
 }
 See \link[=get_default_gibbs_spec]{Gibbs Sampler Specifications}.}
 
-\item{estimates}{Optional. A \code{koma_estimate} object
-(see \code{\link{estimate}}) containing the estimates of the previously
-estimated simultaneous equations model. Use this parameter when some
-equations of the system need to be re-estimated.}
+\item{estimates}{Ignored. Re-estimating only some equations of a previously
+estimated model is currently disabled; passing a \code{koma_estimate} object
+gives a warning and all equations are estimated.}
 }
 \value{
 An object of class \code{koma_estimate}.
@@ -71,6 +74,8 @@ sampling.}
 supplied as plain \code{ts} (not \code{koma_ts}) in \code{ts_data}. These are assumed to
 already be in rates and tagged accordingly; see the "Plain ts input"
 section below.}
+\item{observed_end}{Named numeric vector with the last observed period of
+each endogenous series, before a ragged edge is filled.}
 }
 }
 \description{

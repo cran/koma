@@ -9,7 +9,12 @@
 #'
 #' @section Equations:
 #' - Stochastic equations use `~` (e.g. `y ~ x1 + x2`).
-#' - Identity equations use `==` (e.g. `y == 0.5*x1 + 0.5*x2`).
+#' - Identity equations use `==` (e.g. `y == 0.5*x1 + 0.5*x2`). A component
+#' without a weight has the weight 1, or -1 after a minus (e.g.
+#' `d == x1 - x1.L(1)`). Weights computed from data are written in
+#' parentheses, e.g. `y == (nom_x1/nom_y)*x1 + (nom_x2/nom_y)*x2`, or shorter
+#' with the aggregate's weight on the left-hand side,
+#' `(nom_y)*y == (nom_x1)*x1 + (nom_x2)*x2`.
 #' - Lagged variables are denoted by `X.L(x)` for variable `X` and lag `L(x)`
 #'  (e.g. `.L(1)`, `.L(2)`).
 #' - Dummy variables can be written as
@@ -27,7 +32,9 @@
 #' \code{vignette("equations")}.
 #'
 #' @param equations A character string or vector containing the system of
-#' equations. If a single string, equations should be separated by commas.
+#' equations. If a single string, equations are separated by commas or
+#' newlines. A line that ends in `~`, `==`, `+`, `-` or `*` continues on the
+#' next line.
 #' @param exogenous_variables A character vector of exogenous variables.
 #' @param ... Additional arguments for future extensions.
 #'
@@ -64,6 +71,9 @@
 system_of_equations <- function(equations = vector(),
                                 exogenous_variables = vector(),
                                 ...) {
+  # A line that ends in an operator continues on the next line
+  equations <- gsub("(~|==|\\+|-|\\*)[ \t]*\r?\n", "\\1", equations)
+
   if (length(equations) == 1) {
     split_equations <- function(text) {
       # split on comma or newline, but not inside {}, [], or ()
@@ -91,6 +101,7 @@ system_of_equations <- function(equations = vector(),
   # syntax the rest of the pipeline already understands, before priors,
   # settings, or validation ever see the equation.
   equations <- expand_dummies(equations)
+  equations <- expand_lhs_weight(equations)
 
   # Validate priors before parse_equation() strips the "{...}" syntax out of
   # the equation. validate_priors() needs to see the raw prior text to catch
@@ -103,6 +114,7 @@ system_of_equations <- function(equations = vector(),
 
   priors <- lapply(equations, extract_priors)
   equation_settings <- lapply(equations, extract_settings)
+  validate_equation_settings(equation_settings, equations)
   equations <- sapply(equations, parse_equation, USE.NAMES = FALSE)
 
   # Validate variable names per single equation
@@ -182,7 +194,10 @@ is_system_of_equations <- function(x) {
 #'
 #' This function formats an object of class `koma_seq` for better readability.
 #' It formats the equations to ensure proper spacing around operators and aligns
-#' the equations for a cleaner display.
+#' the equations for a cleaner display. Priors are read from `x$priors` and
+#' shown in front of the term they belong to, with the error-term prior last.
+#' Equation specific settings are read from `x$equation_settings` and appended
+#' in square brackets.
 #'
 #' @param x An object of class `koma_seq`.
 #' @param ... Additional arguments passed to or from other methods.
@@ -194,8 +209,15 @@ format.koma_seq <- function(x, ...) {
 
   # Build a named list with LHS as names and the operator plus RHS as values
   eq_list <- stats::setNames(
-    lapply(parsed, function(eq) {
+    lapply(seq_along(parsed), function(ix) {
+      eq <- parsed[[ix]]
       rhs <- gsub("([+*])", " \\1 ", eq$rhs)
+      if (eq$op == "~" && ix <= length(x$priors)) {
+        rhs <- add_priors_to_rhs(rhs, x$priors[[ix]])
+      }
+      if (eq$op == "~") {
+        rhs <- add_settings_to_rhs(rhs, x$equation_settings[[eq$lhs]])
+      }
       op <- ifelse(eq$op == "~", "~  ", "== ")
       glue::glue("{op}{fl(rhs)}")
     }),
@@ -204,6 +226,41 @@ format.koma_seq <- function(x, ...) {
 
   # This call uses fr() on the names so that they align automatically
   glue::glue("{fr(cli::style_bold(names(eq_list)))} {fl(eq_list)}")
+}
+
+# Put each prior "{mean, variance}" in front of its term in an already spaced
+# right-hand side, and the error-term prior "{df, scale}" at the end.
+add_priors_to_rhs <- function(rhs, priors) {
+  if (length(priors) == 0) {
+    return(rhs)
+  }
+  format_prior <- function(prior) {
+    paste0("{", format(prior[[1]]), ", ", format(prior[[2]]), "}")
+  }
+
+  terms <- strsplit(rhs, " + ", fixed = TRUE)[[1]]
+  has_prior <- terms %in% names(priors)
+  terms[has_prior] <- paste(
+    vapply(priors[terms[has_prior]], format_prior, character(1)),
+    terms[has_prior]
+  )
+  if ("epsilon" %in% names(priors)) {
+    terms <- c(terms, format_prior(priors[["epsilon"]]))
+  }
+
+  paste(terms, collapse = " + ")
+}
+
+# Append the equation specific settings as "[key = value, ...]".
+add_settings_to_rhs <- function(rhs, settings) {
+  if (length(settings) == 0) {
+    return(rhs)
+  }
+  values <- vapply(
+    settings, function(value) paste(deparse(value), collapse = ""), character(1)
+  )
+
+  paste0(rhs, " [", paste(names(settings), "=", values, collapse = ", "), "]")
 }
 
 # Identify equation type and split accordingly
@@ -391,7 +448,7 @@ extract_endogenous_variables <- function(equations) {
 #' mismatched variables.
 #'
 #' @param character_weights Character vector of theta placeholder strings
-#' (e.g. `"theta6_4"`), as extracted from the gamma/beta matrices.
+#' (e.g. `"theta_gamma6_4"`), as extracted from the gamma/beta matrices.
 #' @param character_gamma_matrix,character_beta_matrix The character
 #' matrices `character_weights` was extracted from.
 #' @keywords internal
@@ -531,15 +588,25 @@ get_weights <- function(eq) {
 
   # Split RHS at '+', '-', '*', or '/'
   components <- unlist(strsplit(components, "\\+|\\-|\\*|\\/"))
+  # a leading sign, e.g. gdp == -m + s, leaves an empty first element
+  components <- components[nzchar(components)]
 
   weights <- list()
   for (component in components) {
-    pattern <- paste0("\\(([^)]*?)\\)\\*\\Q", component, "\\E(?!\\w)")
-    weight_str <- regmatches(rhs, gregexpr(pattern, rhs, perl = TRUE))
-
+    # (?![\w.]) so that a variable does not match its own lag, e.g. m in
+    # m.L(1)
+    end <- "\\E(?![\\w.])"
     # Capture only what is between the parentheses
-    pattern <- paste0("\\(([^)]*)\\)\\*\\Q", component, "\\E")
-    weight_str <- gsub(pattern, "\\1", weight_str)
+    pattern <- paste0("\\(([^)]*?)\\)\\*\\Q", component, end)
+    weight_str <- regmatches(rhs, regexec(pattern, rhs, perl = TRUE))[[1]][2]
+
+    if (is.na(weight_str)) {
+      # without a weight, e.g. gdp == m - s, the weight is 1 or -1
+      pattern <- paste0("(^|[+-])\\Q", component, end)
+      sign <- regmatches(rhs, regexec(pattern, rhs, perl = TRUE))[[1]][2]
+      weights <- c(weights, if (identical(sign, "-")) -1 else 1)
+      next
+    }
 
     weight_num <- suppressWarnings(as.numeric(weight_str))
 
@@ -565,173 +632,33 @@ get_weights <- function(eq) {
 #' This function takes a vector of equations and extracts the names of the
 #' variables that appear within parentheses.
 #'
+#' @param equations A character vector of parsed equations, one per element.
 #' @inheritParams system_of_equations
 #'
 #' @return A character vector of unique weight names that appeared within
 #' parentheses in the input equations.
 #'
 #' @keywords internal
-get_weight_variables <- function(equations) {
-  # Extract words with parentheses
-  x <- unlist(regmatches(
-    equations,
-    gregexpr("\\(([^)]+)\\)", equations)
-  ))
-  # Remove parentheses
-  x <- gsub("[()]", "", x)
+get_weight_variables <- function(equations, call = rlang::caller_env()) {
+  x <- lapply(equations, function(equation) {
+    # Extract words with parentheses
+    weights <- regmatches(equation, gregexpr("\\(([^)]+)\\)", equation))[[1]]
+    # Remove parentheses
+    weights <- gsub("[()]", "", weights)
+    lapply(weights, function(weight) {
+      tryCatch(
+        weight_series(weight),
+        error = function(e) {
+          cli::cli_abort(c(
+            "x" = "Invalid weight {.code {weight}} in equation {.code {equation}}.",
+            "i" = "Weights must be valid R expressions, e.g. {.code n_a/n_y}."
+          ), parent = e, call = call)
+        }
+      )
+    })
+  })
 
-  # Split by mathematical operators
-  x <- unique(unlist(strsplit(x, "[+*/-]")))
-
-  # Trim whitespace
-  x <- trimws(x)
-
-  # Keep only non-numeric strings
-  pattern <- "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$"
-  x <- x[!grepl(pattern, x)]
-
-  # remove empty elements
-  x <- x[nzchar(x)]
-
-  sort(x)
-}
-
-#' Extract Component Weights from an Equation
-#'
-#' Given a mathematical equation, this function identifies its individual
-#' components and their associated weights. For components paired with a numeric
-#' value via a `*`, that numeric value is considered its weight. Otherwise, the
-#' weight is set to NULL.
-#'
-#' @param raw_eq A character string of a mathematical equation. The equation is
-#'   expected to have a format like "lhs == rhs", where the right-hand side
-#'   (rhs) might contain components combined using '+' or '-'.
-#' @param weights_list A pre-constructed list containing character
-#'   representations of weights derived from both `character_gamma_matrix` and
-#'   `character_beta_matrix`.
-#'
-#' @return A list with the following elements:
-#'   * `equation`: The original equation provided as input.
-#'   * `components`: A list of components extracted from the rhs of the
-#'     equation.
-#'   * `weights`: A list of weights, corresponding to each component. If a
-#'     component doesn't have an explicit weight in the equation, its weight is
-#'     NULL.
-#'
-#' @seealso
-#' \code{\link{get_identities}} for a function that uses this function's
-#'   outputs.
-#' @keywords internal
-get_weights_and_comps <- function(raw_eq, weights_list) {
-  # Splitting at '==' to get the right-hand side
-  eq <- unlist(strsplit(raw_eq, "=="))
-  lhs <- eq[1]
-  lhs <- gsub("\\([^)]*\\)\\*", "", lhs)
-  rhs <- eq[2]
-
-  # Splitting the RHS at '+' or '-'
-  rhs_split <- unlist(strsplit(rhs, "\\+|-"))
-
-  convert_variable <- function(x) {
-    # if a variable defined in parentheses then use this as weight
-    if (grepl("\\(*\\)", x)) {
-      return(gsub("[()]", "", x))
-    }
-    if (all(x == as.integer(x))) {
-      return(as.integer(x))
-    } else {
-      return(as.numeric(x))
-    }
-  }
-
-  if (grepl("\\*", rhs)) {
-    # Replace "-" with unique pattern
-    rhs_modified <- gsub("-", "DELIMITER-", rhs)
-    # Replace "+" with unique pattern (if needed)
-    rhs_modified <- gsub("\\+", "DELIMITER", rhs_modified)
-    # Split
-    rhs_modified <- unlist(strsplit(rhs_modified, "DELIMITER"))
-    rhs_modified <- strsplit(rhs_modified, "\\*")
-    # Reverse the order of elements at the lowest level, so that the
-    # component name is in the first position and the weigth value in the
-    # second position if it exists
-    rhs_modified <- lapply(rhs_modified, function(x) x[length(x):1])
-
-    value_weights <- list()
-    rhs_split <- c()
-
-    for (var in rhs_modified) {
-      # if var has two elements then we have a component for which a weight
-      # value is defined in the equation
-      if (length(var) == 2) {
-        value <- list(convert_variable(var[2]))
-      } else if (length(var) == 1) {
-        value <- list(NULL)
-      }
-      names(value) <- var[1]
-      value_weights <- append(value_weights, value)
-      rhs_split <- append(rhs_split, var[1])
-    }
-  } else {
-    value_weights <- vector("list", length(rhs_split))
-  }
-  # Trim whitespace
-  rhs <- trimws(rhs_split)
-
-  components <- vector("list", length(rhs))
-  components <- stats::setNames(components, rhs)
-
-  ind_eq <- grep(lhs, weights_list$lhs)
-  # character weights of equation
-  eq_character_weights <- weights_list$character_weight[ind_eq]
-  for (component in rhs) {
-    components[[component]] <- eq_character_weights[[component]]
-  }
-
-  value_weights <- stats::setNames(value_weights, components)
-  null_elements <- sapply(value_weights, is.null)
-
-  if (any(null_elements)) {
-    # Get the names of the elements that are NULL
-    null_names <- names(components)[null_elements]
-    stop(
-      "The following weights of equation ", raw_eq,
-      " are NULL: ", paste(null_names, collapse = ", ")
-    )
-  }
-
-  identity_equation <- list(
-    list(
-      equation = raw_eq,
-      components = components,
-      weights = value_weights
-    )
-  )
-
-  if (grepl("\\(*\\)", eq[1])) {
-    # Extract weight name inside the parentheses
-    lhs_weight <- gsub(".*\\(([^)]*)\\).*", "\\1", eq[1])
-    identity_equation[[1]]$lhs_weight <- lhs_weight
-  }
-
-  # Check if any element of value_weights is not numeric and if lhs_weight
-  # does not exist
-  if (any(sapply(value_weights, function(x) !is.numeric(x))) && !
-  exists("lhs_weight")) {
-    stop(
-      "A non-numeric value weight detected and the left hand side variable ",
-      "'lhs_weight' is missing.\n",
-      "To define weight calculation, please provide 'lhs_weight'.\n",
-      "Example:\n",
-      "  (nom_agg_value)*agg_value == (nom_component1)*component1 + ",
-      "(nom_component2)*component2\n",
-      "The equation provided was: ", raw_eq, "\n"
-    )
-  }
-
-  names(identity_equation) <- lhs
-
-  identity_equation
+  sort(unique(as.character(unlist(x))))
 }
 
 #' Parse Lagged Variables in Equation Strings
@@ -888,7 +815,9 @@ extract_from_matches <- function(equation, pattern) {
 #' variable names `prefix_1+prefix_2+...`, where the indices come from
 #' `spec` (parsed by `parse_index_spec()`, the same "single value or range,
 #' comma-separated" grammar used by lag notation). For example,
-#' `dummies(covid, 1:8)` becomes `covid_1+covid_2+...+covid_8`.
+#' `dummies(covid, 1:8)` becomes `covid_1+covid_2+...+covid_8`. A prior in
+#' front of the call is repeated for every dummy, so
+#' `{0,1}dummies(covid, 1:2)` becomes `{0,1}covid_1+{0,1}covid_2`.
 #'
 #' This runs before any other equation processing (priors, settings,
 #' validation), so the expanded terms are indistinguishable from terms the
@@ -910,7 +839,9 @@ extract_from_matches <- function(equation, pattern) {
 #' expanded.
 #' @keywords internal
 expand_dummies <- function(equations) {
-  loose_pattern <- "dummies\\(([^,()]*),([^()]*)\\)"
+  # An optional prior "{mean,variance}" directly in front of the call is
+  # captured too, so that it can be repeated for every dummy.
+  loose_pattern <- "(\\{[^}]*\\})?dummies\\(([^,()]*),([^()]*)\\)"
   prefix_pattern <- "^[a-zA-Z][a-zA-Z0-9_]*$"
   spec_pattern <- "^[0-9:,]+$"
 
@@ -921,8 +852,9 @@ expand_dummies <- function(equations) {
     for (expr in raw_matches) {
       m <- regexec(loose_pattern, expr, perl = TRUE)
       parts <- regmatches(expr, m)[[1]]
-      prefix <- trimws(parts[2])
-      spec <- trimws(gsub(" ", "", parts[3]))
+      prior <- parts[2]
+      prefix <- trimws(parts[3])
+      spec <- trimws(gsub(" ", "", parts[4]))
 
       indices <- if (grepl(prefix_pattern, prefix) && grepl(spec_pattern, spec)) {
         tryCatch(parse_index_spec(spec), error = function(e) integer(0))
@@ -940,11 +872,80 @@ expand_dummies <- function(equations) {
         ))
       }
 
-      replacement <- paste(paste0(prefix, "_", indices), collapse = "+")
+      # A prior in front of dummies() applies to every dummy it expands to,
+      # e.g. "{0,1}dummies(covid,1:2)" becomes "{0,1}covid_1+{0,1}covid_2".
+      replacement <- paste(
+        paste0(prior, prefix, "_", indices),
+        collapse = "+"
+      )
       equation <- sub(expr, replacement, equation, fixed = TRUE)
     }
 
     equation
+  }, character(1), USE.NAMES = FALSE)
+}
+
+#' Expand a Weight on the Left-Hand Side of an Identity
+#'
+#' @description
+#' Rewrites an identity with a weight on its aggregate, e.g.
+#' `(nx)*x==(na)*a+(nb)*b`, into the long form the rest of the pipeline
+#' understands, `x==(na/nx)*a+(nb/nx)*b`, by dividing every right-hand weight
+#' by the aggregate's weight. Both forms give the same identity weights.
+#'
+#' The aggregate's weight must be a single variable, and every right-hand
+#' term must have a weight made of variables joined by `*` or `/` (optionally
+#' negated). An unweighted or numeric term divided by the aggregate's weight
+#' would not be a share, and `+` or `-` inside a weight is not supported by
+#' the equation parser. Other equations are returned unchanged.
+#'
+#' @param equations A character vector of equation strings without spaces.
+#'
+#' @return A character vector of equations with every left-hand weight
+#' expanded.
+#' @keywords internal
+expand_lhs_weight <- function(equations) {
+  name <- "[A-Za-z][A-Za-z0-9_.]*"
+  lhs_pattern <- "^\\(([^()]*)\\)\\*([^=]*)==(.*)$"
+  term_pattern <- "^([+-]?)\\(([^()]*)\\)\\*(.+)$"
+  weight_pattern <- paste0("^-?", name, "([*/]", name, ")*$")
+
+  vapply(equations, function(equation) {
+    parts <- regmatches(equation, regexec(lhs_pattern, equation))[[1]]
+    if (length(parts) == 0) {
+      return(equation)
+    }
+    lhs_weight <- parts[2]
+    lhs <- parts[3]
+    rhs <- parts[4]
+
+    if (!grepl(paste0("^", name, "$"), lhs_weight)) {
+      cli::cli_abort(c(
+        "!" = "Invalid weight {.code ({lhs_weight})} on the left-hand side of
+        {.code {equation}}.",
+        "i" = "The aggregate's weight must be a single variable, e.g.
+        {.code (nx)*x==(na)*a+(nb)*b}."
+      ))
+    }
+
+    # split before every + or - that is not inside parentheses
+    terms <- strsplit(rhs, "(?<=.)(?=[+-](?![^(]*\\)))", perl = TRUE)[[1]]
+    terms <- vapply(terms, function(term) {
+      term_parts <- regmatches(term, regexec(term_pattern, term))[[1]]
+      if (length(term_parts) == 0 || !grepl(weight_pattern, term_parts[3])) {
+        cli::cli_abort(c(
+          "!" = "Invalid weight on term {.code {term}} in {.code {equation}}.",
+          "i" = "With a weight on the left-hand side, every right-hand term
+          needs a weight of variables joined by {.code *} or {.code /}, e.g.
+          {.code (na)*a}."
+        ))
+      }
+      paste0(
+        term_parts[2], "(", term_parts[3], "/", lhs_weight, ")*", term_parts[4]
+      )
+    }, character(1), USE.NAMES = FALSE)
+
+    paste0(lhs, "==", paste(terms, collapse = ""))
   }, character(1), USE.NAMES = FALSE)
 }
 

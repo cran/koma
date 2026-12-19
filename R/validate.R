@@ -129,7 +129,78 @@ validate_system_of_equations <- function(x) {
     call = rlang::caller_env()
   )
 
+  validate_exogenous_identity_regressors(x, call = rlang::caller_env())
+
   return(TRUE)
+}
+
+#' Validate that Identities of Exogenous Variables Are Not Regressors
+#'
+#' An identity whose right-hand side contains no stochastic endogenous
+#' variable at time `t` (only exogenous and lagged variables, or other such
+#' identities) is endogenous by construction but is an exact linear
+#' combination of the exogenous and lagged variables. Used as a contemporaneous
+#' regressor in a stochastic equation, its reduced-form residual is zero, and
+#' the estimation fails with a singular covariance matrix. Because this
+#' depends only on the specification, it is checked here.
+#'
+#' @param x A `koma_seq` object.
+#' @param call The environment from which the error is called.
+#' @keywords internal
+validate_exogenous_identity_regressors <- function(x,
+                                                   call = rlang::caller_env()) {
+  gamma <- x$character_gamma_matrix
+  identities <- names(x$identities)
+
+  # Identities that, directly or through other identities, depend on no
+  # stochastic endogenous variable at time t
+  exogenous_identities <- character()
+  repeat {
+    candidates <- setdiff(identities, exogenous_identities)
+    found <- Filter(function(id) {
+      components <- rownames(gamma)[gamma[, id] != "0" & rownames(gamma) != id]
+      all(components %in% exogenous_identities)
+    }, candidates)
+    if (length(found) == 0) break
+    exogenous_identities <- c(exogenous_identities, found)
+  }
+
+  stochastic <- setdiff(colnames(gamma), identities)
+  offending <- lapply(exogenous_identities, function(id) {
+    stochastic[gamma[id, stochastic] != "0"]
+  })
+  names(offending) <- exogenous_identities
+  offending <- Filter(length, offending)
+
+  if (length(offending) == 0) {
+    return(invisible(TRUE))
+  }
+
+  details <- vapply(names(offending), function(id) {
+    cli::format_inline(
+      "{.val {id}} ({.code {x$identities[[id]]$equation}}) is a regressor in
+      the equation{?s} of {.val {offending[[id]]}}."
+    )
+  }, character(1))
+  details <- gsub("\\{", "{{", details)
+  details <- gsub("\\}", "}}", details)
+  ids <- names(offending)
+
+  cli::cli_abort(
+    c(
+      "!" = "The identit{?y/ies} {.val {ids}} {?is/are} used as {?a/}
+      contemporaneous regressor{?s} but {?depends/depend} only on exogenous
+      or lagged variables.",
+      stats::setNames(details, rep("x", length(details))),
+      "i" = "Such an identity is an exact linear combination of the exogenous
+      and lagged variables, so it cannot be estimated as an endogenous
+      regressor (the system becomes singular).",
+      ">" = "Remove the identity and declare {.val {ids}} as
+      {?an exogenous variable/exogenous variables} instead, or use {?its/their} components directly as
+      regressors."
+    ),
+    call = call
+  )
 }
 
 #' Validate that Lagged Identities Are Not Collinear with Their Components
@@ -330,6 +401,7 @@ is_valid_var <- function(name) {
 #'
 #' The function checks if all exogenous variables are declared.
 #'
+#' @param equations A character vector of parsed equations, one per element.
 #' @inheritParams system_of_equations
 #'
 #' @return Logical. Returns `TRUE` if the equation is valid.
@@ -398,6 +470,30 @@ validate_completeness <- function(equations, exogenous_variables) {
   }
 }
 
+# Warn about equation-specific settings that estimate() does not use.
+# build_settings() keeps only known keys, so anything else (a typo like
+# `ndraw`, or an unsupported option like `dates`) would be dropped silently.
+validate_equation_settings <- function(equation_settings, equations) {
+  known <- c(
+    names(get_default_gibbs_spec()),
+    names(get_default_acceptance_prob())
+  )
+  lhs <- trimws(sub("(~|==).*$", "", equations))
+
+  for (ix in seq_along(equation_settings)) {
+    unknown <- setdiff(names(equation_settings[[ix]]), known)
+    if (length(unknown) > 0) {
+      eq <- lhs[[ix]]
+      cli::cli_warn(c(
+        "!" = "Unknown setting{cli::qty(unknown)}{?s} {.field {unknown}} in the equation for
+        {.var {eq}} will be ignored.",
+        "i" = "Supported settings are {.field {known}}."
+      ))
+    }
+  }
+  invisible(TRUE)
+}
+
 validate_priors <- function(equation) {
   parts <- unlist(strsplit(equation, "==|~"))
   dependent_variable <- trimws(parts[1])
@@ -433,7 +529,24 @@ validate_priors <- function(equation) {
   number <- "-?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)"
   valid_prior_pattern <- paste0("^\\{", number, ",", number, "\\}$")
 
-  invalid_groups <- brace_groups[!grepl(valid_prior_pattern, brace_groups)]
+  invalid_format <- !grepl(valid_prior_pattern, brace_groups)
+  # The second number is a variance (or the scale of the error term prior),
+  # so it must be positive.
+  variance <- suppressWarnings(
+    as.numeric(sub("^\\{[^,]*,([^}]*)\\}$", "\\1", brace_groups))
+  )
+  invalid_variance <- !invalid_format & !(variance > 0)
+  if (any(invalid_variance)) {
+    invalid_groups <- brace_groups[invalid_variance]
+    invalid_groups <- gsub("\\{", "{{", invalid_groups)
+    invalid_groups <- gsub("\\}", "}}", invalid_groups)
+    cli::cli_abort(c(
+      "!" = "Prior variances must be positive:",
+      "x" = invalid_groups
+    ))
+  }
+
+  invalid_groups <- brace_groups[invalid_format]
   if (length(invalid_groups) > 0) {
     invalid_groups <- gsub("\\{", "{{", invalid_groups)
     invalid_groups <- gsub("\\}", "}}", invalid_groups)
@@ -442,6 +555,93 @@ validate_priors <- function(equation) {
       "x" = invalid_groups
     ))
   }
+}
+
+#' Validate the Priors Stored in a System of Equations
+#'
+#' `validate_priors()` checks the prior syntax in the equation strings when the
+#' system is created. The priors can be changed afterwards in `sys_eq$priors`,
+#' so this checks the stored priors again before they are used.
+#'
+#' @param sys_eq A `koma_seq` object.
+#' @param call The environment from which the error is called.
+#'
+#' @return `TRUE` invisibly, or an error listing the invalid priors.
+#' @keywords internal
+validate_sys_eq_priors <- function(sys_eq, call = rlang::caller_env()) {
+  equations <- sys_eq$equations
+  priors <- sys_eq$priors
+
+  if (!is.list(priors) || length(priors) != length(equations)) {
+    cli::cli_abort(c(
+      "!" = "{.code sys_eq$priors} must be a list with one entry per equation.",
+      "i" = "Use an empty {.code list()} for equations without priors."
+    ), call = call)
+  }
+
+  is_valid_prior <- function(prior) {
+    length(prior) == 2 &&
+      all(vapply(prior, function(value) {
+        is.numeric(value) && length(value) == 1 && is.finite(value)
+      }, logical(1))) &&
+      prior[[2]] > 0
+  }
+
+  problems <- character(0)
+  for (ix in seq_along(equations)) {
+    priors_j <- priors[[ix]]
+    if (length(priors_j) == 0) {
+      next
+    }
+    eq <- split_eq(equations[ix])
+    add_problem <- function(...) {
+      problems <<- c(problems, paste0(eq$lhs, ": ", ...))
+    }
+
+    if (eq$op == "==") {
+      add_problem("identities cannot have priors.")
+      next
+    }
+    prior_names <- names(priors_j)
+    if (!is.list(priors_j) || is.null(prior_names) || any(!nzchar(prior_names))) {
+      add_problem("priors must be a list named by the terms they belong to.")
+      next
+    }
+
+    terms <- c(strsplit(eq$rhs, "+", fixed = TRUE)[[1]], "epsilon")
+    unknown <- setdiff(prior_names, terms)
+    if (length(unknown) > 0) {
+      add_problem("no such term for prior ", paste(unknown, collapse = ", "), ".")
+    }
+    duplicated_names <- unique(prior_names[duplicated(prior_names)])
+    if (length(duplicated_names) > 0) {
+      add_problem("more than one prior for ", paste(duplicated_names, collapse = ", "), ".")
+    }
+    invalid <- unique(prior_names[!vapply(priors_j, is_valid_prior, logical(1))])
+    invalid_coefficients <- setdiff(invalid, "epsilon")
+    if (length(invalid_coefficients) > 0) {
+      add_problem(
+        "prior for ", paste(invalid_coefficients, collapse = ", "),
+        " must be list(mean, variance) with a positive variance."
+      )
+    }
+    if ("epsilon" %in% invalid) {
+      add_problem(
+        "error-term prior (epsilon) must be list(df, scale) with a positive scale."
+      )
+    }
+  }
+
+  if (length(problems) > 0) {
+    problems <- gsub("([{}])", "\\1\\1", problems)
+    cli::cli_abort(c(
+      "!" = "Invalid priors in {.code sys_eq$priors}:",
+      stats::setNames(problems, rep("x", length(problems))),
+      "i" = "The error-term prior is named {.val epsilon}."
+    ), call = call)
+  }
+
+  invisible(TRUE)
 }
 
 #' Validate Forecast Restrictions
@@ -458,19 +658,23 @@ validate_priors <- function(equation) {
 #' numeric `value` and `horizon` vectors of equal length.
 #' @param endogenous_variables Character vector of endogenous variable names.
 #' @param horizon Integer forecast horizon.
+#' @param what Kind of entry named in messages, `"restriction"` or
+#' `"adjustment"`.
 #' @param call The environment from which the error is called.
 #'
 #' @return The restrictions without entries for non-endogenous variables.
 #' @keywords internal
 validate_restrictions <- function(restrictions, endogenous_variables, horizon,
+                                  what = "restriction",
                                   call = rlang::caller_env()) {
   if (is.null(restrictions) || identical(restrictions, list())) {
     return(restrictions)
   }
 
+  arg <- paste0(what, "s")
   if (!is.list(restrictions) || is.data.frame(restrictions)) {
     cli::cli_abort(c(
-      "!" = "Invalid {.arg restrictions}:",
+      "!" = "Invalid {.arg {arg}}:",
       "x" = "Must be {.code NULL} or a named list, not {.obj_type_friendly {restrictions}}."
     ), call = call)
   }
@@ -478,14 +682,14 @@ validate_restrictions <- function(restrictions, endogenous_variables, horizon,
   variables <- names(restrictions)
   if (is.null(variables) || anyNA(variables) || any(variables == "")) {
     cli::cli_abort(c(
-      "!" = "Invalid {.arg restrictions}:",
-      "x" = "Every restriction must be named after an endogenous variable."
+      "!" = "Invalid {.arg {arg}}:",
+      "x" = "Every {what} must be named after an endogenous variable."
     ), call = call)
   }
   if (anyDuplicated(variables)) {
     cli::cli_abort(c(
-      "!" = "Invalid {.arg restrictions}:",
-      "x" = "Duplicate restrictions for {.val {unique(variables[duplicated(variables)])}}.",
+      "!" = "Invalid {.arg {arg}}:",
+      "x" = "Duplicate {arg} for {.val {unique(variables[duplicated(variables)])}}.",
       "i" = "Combine them into one entry with vectors for {.field value} and {.field horizon}."
     ), call = call)
   }
@@ -494,7 +698,7 @@ validate_restrictions <- function(restrictions, endogenous_variables, horizon,
     restriction <- restrictions[[variable]]
     if (!is.list(restriction) || !all(c("value", "horizon") %in% names(restriction))) {
       cli::cli_abort(c(
-        "!" = "Invalid restriction for {.val {variable}}:",
+        "!" = "Invalid {what} for {.val {variable}}:",
         "x" = "Must be a list with elements {.field value} and {.field horizon}."
       ), call = call)
     }
@@ -504,25 +708,25 @@ validate_restrictions <- function(restrictions, endogenous_variables, horizon,
     if (!is.numeric(value) || !is.numeric(hx) ||
       length(value) == 0L || length(value) != length(hx)) {
       cli::cli_abort(c(
-        "!" = "Invalid restriction for {.val {variable}}:",
+        "!" = "Invalid {what} for {.val {variable}}:",
         "x" = "{.field value} and {.field horizon} must be numeric vectors of the same, non-zero length."
       ), call = call)
     }
     if (any(!is.finite(value)) || any(!is.finite(hx))) {
       cli::cli_abort(c(
-        "!" = "Invalid restriction for {.val {variable}}:",
+        "!" = "Invalid {what} for {.val {variable}}:",
         "x" = "{.field value} and {.field horizon} must not contain missing or infinite values."
       ), call = call)
     }
     if (any(hx != round(hx)) || any(hx < 1) || any(hx > horizon)) {
       cli::cli_abort(c(
-        "!" = "Invalid restriction for {.val {variable}}:",
+        "!" = "Invalid {what} for {.val {variable}}:",
         "x" = "{.field horizon} must contain whole numbers between 1 and {horizon}."
       ), call = call)
     }
     if (anyDuplicated(hx)) {
       cli::cli_abort(c(
-        "!" = "Invalid restriction for {.val {variable}}:",
+        "!" = "Invalid {what} for {.val {variable}}:",
         "x" = "{.field horizon} contains duplicates: {.val {unique(hx[duplicated(hx)])}}."
       ), call = call)
     }
@@ -530,12 +734,119 @@ validate_restrictions <- function(restrictions, endogenous_variables, horizon,
 
   unknown <- setdiff(variables, endogenous_variables)
   if (length(unknown)) {
+    label <- paste0(toupper(substr(what, 1, 1)), substring(what, 2))
     cli::cli_warn(c(
-      "x" = "Restriction(s) for variable(s) {.val {unknown}} ignored: not found among endogenous variables.",
-      "i" = "Please ensure all restriction names match endogenous variable names exactly. See ?forecast for details."
+      "x" = "{label}(s) for variable(s) {.val {unknown}} ignored: not found among endogenous variables.",
+      "i" = "Please ensure all {what} names match endogenous variable names exactly. See ?forecast for details."
     ))
     restrictions <- restrictions[variables %in% endogenous_variables]
   }
 
   restrictions
+}
+
+#' Validate Forecast Adjustments
+#'
+#' Checks residual adjustments before any forecast draw is computed and
+#' expands decaying adjustments, `list(value = , decay = )`, to one value per
+#' forecast period from their start (`horizon`, default 1) to the end of the
+#' forecast. The result has the form of restrictions and is checked by
+#' [validate_restrictions()].
+#'
+#' @param adjustments `NULL` or a named list. Each element is either a list
+#' with numeric `value` and `horizon` vectors of equal length, or a list with
+#' a single `value`, a `decay` between 0 and 1 and optionally a single start
+#' `horizon`. Instead of `value`, a decaying adjustment can have
+#' `init = "last"`; it is only checked here, the value is set by
+#' [check_last_residuals()] and `last_residuals()`.
+#' @param identities Character vector of identity names. Identities cannot be
+#' adjusted.
+#' @inheritParams validate_restrictions
+#'
+#' @return The adjustments with `horizon` and `value` for every entry, without
+#' entries for non-endogenous variables.
+#' @keywords internal
+validate_adjustments <- function(adjustments, endogenous_variables, identities,
+                                 horizon, call = rlang::caller_env()) {
+  if (is.null(adjustments) || identical(adjustments, list())) {
+    return(adjustments)
+  }
+
+  if (is.list(adjustments) && !is.data.frame(adjustments)) {
+    on_identity <- intersect(names(adjustments), identities)
+    if (length(on_identity)) {
+      cli::cli_abort(c(
+        "!" = "Invalid {.arg adjustments}:",
+        "x" = "Identities cannot be adjusted: {.val {on_identity}}.",
+        "i" = "Adjust the components of the identity instead."
+      ), call = call)
+    }
+
+    for (i in seq_along(adjustments)) {
+      variable <- names(adjustments)[i]
+      adjustment <- adjustments[[i]]
+      if (!is.list(adjustment)) {
+        next
+      }
+      abort <- function(message) {
+        cli::cli_abort(c(
+          "!" = "Invalid adjustment for {.val {variable}}:",
+          "x" = message
+        ), call = call, .envir = parent.frame())
+      }
+
+      unknown <- setdiff(names(adjustment), c("value", "horizon", "decay", "init"))
+      if (length(unknown)) {
+        abort("Unknown element(s) {.field {unknown}}; use {.field value}, {.field horizon}, {.field decay} and {.field init}.")
+      }
+      init <- adjustment[["init"]]
+      if (!is.null(init)) {
+        if (!identical(init, "last")) {
+          abort("{.field init} must be {.val last}.")
+        }
+        if (!is.null(adjustment[["value"]])) {
+          abort("Give either {.field init} or {.field value}, not both.")
+        }
+        if (is.null(adjustment[["decay"]])) {
+          abort("{.field init} needs a {.field decay}; use {.code decay = 1} to keep the residual over the forecast.")
+        }
+        # The residual is only known once the data up to the forecast are
+        # prepared, see last_residuals(); until then, check with a placeholder.
+        adjustment[["value"]] <- 0
+      }
+      if (is.null(adjustment[["decay"]])) {
+        next
+      }
+
+      value <- adjustment[["value"]]
+      decay <- adjustment[["decay"]]
+      start <- adjustment[["horizon"]]
+      if (is.null(start)) {
+        start <- 1
+      }
+      if (!is.numeric(value) || length(value) != 1L || !is.finite(value)) {
+        abort("A decaying adjustment needs a single, finite {.field value}.")
+      }
+      if (!is.numeric(decay) || length(decay) != 1L || !isTRUE(decay >= 0 && decay <= 1)) {
+        abort("{.field decay} must be a single number between 0 and 1.")
+      }
+      if (!is.numeric(start) || length(start) != 1L) {
+        abort("A decaying adjustment needs a single start {.field horizon}.")
+      }
+      if (!isTRUE(start == round(start) && start >= 1 && start <= horizon)) {
+        abort("{.field horizon} must be a whole number between 1 and {horizon}.")
+      }
+
+      hx <- seq.int(start, horizon)
+      adjustments[[i]] <- list(
+        horizon = hx,
+        value = value * decay^(hx - start)
+      )
+    }
+  }
+
+  validate_restrictions(
+    adjustments, endogenous_variables, horizon,
+    what = "adjustment", call = call
+  )
 }

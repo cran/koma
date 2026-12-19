@@ -369,7 +369,7 @@ following:</p>
 <span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a><span class="st">imports ~ domestic_demand + imports.L(1),</span></span>
 <span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a><span class="st">prices ~ exchange_rate + oil_price + prices.L(1),</span></span>
 <span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a><span class="st">interest_rate ~ prices + interest_rate_germany + prices.L(1),</span></span>
-<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="st">gdp == 0.6*consumption + 0.6*domestic_demand + 0.5*exports - 0.4*imports,</span></span>
+<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="st">gdp == 0.9*domestic_demand + 0.5*exports - 0.4*imports,</span></span>
 <span id="cb3-10"><a href="#cb3-10" tabindex="-1"></a><span class="st">domestic_demand == 0.6*consumption + 0.4*investment&quot;</span></span>
 <span id="cb3-11"><a href="#cb3-11" tabindex="-1"></a></span>
 <span id="cb3-12"><a href="#cb3-12" tabindex="-1"></a>exogenous_variables <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">&quot;world_gdp&quot;</span>, <span class="st">&quot;interest_rate_germany&quot;</span>, <span class="st">&quot;exchange_rate&quot;</span>, <span class="st">&quot;oil_price&quot;</span>)</span>

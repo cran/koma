@@ -438,9 +438,8 @@ forecasting.</p>
 <p>Now, we need to specify the dates for estimation and forecasting.</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a>dates <span class="ot">&lt;-</span> <span class="fu">list</span>(</span>
 <span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a>  <span class="at">estimation =</span> <span class="fu">list</span>(<span class="at">start =</span> <span class="fu">c</span>(<span class="dv">1990</span>, <span class="dv">1</span>), <span class="at">end =</span> <span class="fu">c</span>(<span class="dv">2020</span>, <span class="dv">4</span>)),</span>
-<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>  <span class="at">forecast =</span> <span class="fu">list</span>(<span class="at">start =</span> <span class="fu">c</span>(<span class="dv">2021</span>, <span class="dv">1</span>), <span class="at">end =</span> <span class="fu">c</span>(<span class="dv">2023</span>, <span class="dv">4</span>)),</span>
-<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>  <span class="at">dynamic_weights =</span> <span class="fu">list</span>(<span class="at">start =</span> <span class="fu">c</span>(<span class="dv">1990</span>, <span class="dv">1</span>), <span class="at">end =</span> <span class="fu">c</span>(<span class="dv">2020</span>, <span class="dv">4</span>))</span>
-<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a>)</span></code></pre></div>
+<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>  <span class="at">forecast =</span> <span class="fu">list</span>(<span class="at">start =</span> <span class="fu">c</span>(<span class="dv">2021</span>, <span class="dv">1</span>), <span class="at">end =</span> <span class="fu">c</span>(<span class="dv">2023</span>, <span class="dv">4</span>))</span>
+<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>)</span></code></pre></div>
 </div>
 <div id="preparing-the-data" class="section level1">
 <h1>Preparing the Data</h1>
@@ -485,27 +484,28 @@ nominal).</p>
 <span id="cb5-24"><a href="#cb5-24" tabindex="-1"></a>)</span>
 <span id="cb5-25"><a href="#cb5-25" tabindex="-1"></a></span>
 <span id="cb5-26"><a href="#cb5-26" tabindex="-1"></a><span class="co"># To compute the weights in the model, we include the nominal series in the dataset as well.</span></span>
-<span id="cb5-27"><a href="#cb5-27" tabindex="-1"></a>nominal_series <span class="ot">&lt;-</span> <span class="fu">c</span>(</span>
-<span id="cb5-28"><a href="#cb5-28" tabindex="-1"></a>  <span class="st">&quot;n_gdp&quot;</span>, <span class="st">&quot;n_investment&quot;</span>, <span class="st">&quot;n_government&quot;</span>, <span class="st">&quot;n_government_wages&quot;</span>,</span>
-<span id="cb5-29"><a href="#cb5-29" tabindex="-1"></a>  <span class="st">&quot;n_taxes&quot;</span>, <span class="st">&quot;n_profits&quot;</span>, <span class="st">&quot;n_wages&quot;</span>, <span class="st">&quot;n_consumption&quot;</span></span>
-<span id="cb5-30"><a href="#cb5-30" tabindex="-1"></a>)</span>
-<span id="cb5-31"><a href="#cb5-31" tabindex="-1"></a>nominal_ts_data <span class="ot">&lt;-</span> <span class="fu">lapply</span>(nominal_series, <span class="cf">function</span>(x) {</span>
-<span id="cb5-32"><a href="#cb5-32" tabindex="-1"></a>  <span class="fu">as_ets</span>(klein[[x]],</span>
-<span id="cb5-33"><a href="#cb5-33" tabindex="-1"></a>    <span class="at">series_type =</span> <span class="st">&quot;level&quot;</span>, <span class="at">method =</span> <span class="st">&quot;diff_log&quot;</span>, <span class="at">value_type =</span> <span class="st">&quot;nominal&quot;</span></span>
-<span id="cb5-34"><a href="#cb5-34" tabindex="-1"></a>  )</span>
-<span id="cb5-35"><a href="#cb5-35" tabindex="-1"></a>})</span>
-<span id="cb5-36"><a href="#cb5-36" tabindex="-1"></a><span class="fu">names</span>(nominal_ts_data) <span class="ot">&lt;-</span> nominal_series</span>
-<span id="cb5-37"><a href="#cb5-37" tabindex="-1"></a></span>
-<span id="cb5-38"><a href="#cb5-38" tabindex="-1"></a>nominal_ts_data<span class="sc">$</span>n_total_wages <span class="ot">&lt;-</span> nominal_ts_data<span class="sc">$</span>n_government_wages <span class="sc">+</span> nominal_ts_data<span class="sc">$</span>n_wages</span>
-<span id="cb5-39"><a href="#cb5-39" tabindex="-1"></a></span>
-<span id="cb5-40"><a href="#cb5-40" tabindex="-1"></a><span class="co"># Combining the real and nominal series</span></span>
-<span id="cb5-41"><a href="#cb5-41" tabindex="-1"></a>ts_data <span class="ot">&lt;-</span> <span class="fu">c</span>(real_ts_data, nominal_ts_data)</span>
-<span id="cb5-42"><a href="#cb5-42" tabindex="-1"></a></span>
-<span id="cb5-43"><a href="#cb5-43" tabindex="-1"></a><span class="co"># Adding the time trend</span></span>
-<span id="cb5-44"><a href="#cb5-44" tabindex="-1"></a>ts_data<span class="sc">$</span>time_trend <span class="ot">&lt;-</span> <span class="fu">ets</span>(<span class="fu">seq_len</span>(<span class="fu">length</span>(klein<span class="sc">$</span>taxes)),</span>
-<span id="cb5-45"><a href="#cb5-45" tabindex="-1"></a>  <span class="at">start =</span> stats<span class="sc">::</span><span class="fu">start</span>(ts_data<span class="sc">$</span>taxes), <span class="at">frequency =</span> <span class="dv">4</span>,</span>
-<span id="cb5-46"><a href="#cb5-46" tabindex="-1"></a>  <span class="at">series_type =</span> <span class="st">&quot;level&quot;</span>, <span class="at">method =</span> <span class="st">&quot;none&quot;</span>, <span class="at">value_type =</span> <span class="cn">NA</span></span>
-<span id="cb5-47"><a href="#cb5-47" tabindex="-1"></a>)</span></code></pre></div>
+<span id="cb5-27"><a href="#cb5-27" tabindex="-1"></a><span class="co"># The weights are the nominal shares of the last year that is complete for all series.</span></span>
+<span id="cb5-28"><a href="#cb5-28" tabindex="-1"></a>nominal_series <span class="ot">&lt;-</span> <span class="fu">c</span>(</span>
+<span id="cb5-29"><a href="#cb5-29" tabindex="-1"></a>  <span class="st">&quot;n_gdp&quot;</span>, <span class="st">&quot;n_investment&quot;</span>, <span class="st">&quot;n_government&quot;</span>, <span class="st">&quot;n_government_wages&quot;</span>,</span>
+<span id="cb5-30"><a href="#cb5-30" tabindex="-1"></a>  <span class="st">&quot;n_taxes&quot;</span>, <span class="st">&quot;n_profits&quot;</span>, <span class="st">&quot;n_wages&quot;</span>, <span class="st">&quot;n_consumption&quot;</span></span>
+<span id="cb5-31"><a href="#cb5-31" tabindex="-1"></a>)</span>
+<span id="cb5-32"><a href="#cb5-32" tabindex="-1"></a>nominal_ts_data <span class="ot">&lt;-</span> <span class="fu">lapply</span>(nominal_series, <span class="cf">function</span>(x) {</span>
+<span id="cb5-33"><a href="#cb5-33" tabindex="-1"></a>  <span class="fu">as_ets</span>(klein[[x]],</span>
+<span id="cb5-34"><a href="#cb5-34" tabindex="-1"></a>    <span class="at">series_type =</span> <span class="st">&quot;level&quot;</span>, <span class="at">method =</span> <span class="st">&quot;diff_log&quot;</span>, <span class="at">value_type =</span> <span class="st">&quot;nominal&quot;</span></span>
+<span id="cb5-35"><a href="#cb5-35" tabindex="-1"></a>  )</span>
+<span id="cb5-36"><a href="#cb5-36" tabindex="-1"></a>})</span>
+<span id="cb5-37"><a href="#cb5-37" tabindex="-1"></a><span class="fu">names</span>(nominal_ts_data) <span class="ot">&lt;-</span> nominal_series</span>
+<span id="cb5-38"><a href="#cb5-38" tabindex="-1"></a></span>
+<span id="cb5-39"><a href="#cb5-39" tabindex="-1"></a>nominal_ts_data<span class="sc">$</span>n_total_wages <span class="ot">&lt;-</span> nominal_ts_data<span class="sc">$</span>n_government_wages <span class="sc">+</span> nominal_ts_data<span class="sc">$</span>n_wages</span>
+<span id="cb5-40"><a href="#cb5-40" tabindex="-1"></a></span>
+<span id="cb5-41"><a href="#cb5-41" tabindex="-1"></a><span class="co"># Combining the real and nominal series</span></span>
+<span id="cb5-42"><a href="#cb5-42" tabindex="-1"></a>ts_data <span class="ot">&lt;-</span> <span class="fu">c</span>(real_ts_data, nominal_ts_data)</span>
+<span id="cb5-43"><a href="#cb5-43" tabindex="-1"></a></span>
+<span id="cb5-44"><a href="#cb5-44" tabindex="-1"></a><span class="co"># Adding the time trend</span></span>
+<span id="cb5-45"><a href="#cb5-45" tabindex="-1"></a>ts_data<span class="sc">$</span>time_trend <span class="ot">&lt;-</span> <span class="fu">ets</span>(<span class="fu">seq_len</span>(<span class="fu">length</span>(klein<span class="sc">$</span>taxes)),</span>
+<span id="cb5-46"><a href="#cb5-46" tabindex="-1"></a>  <span class="at">start =</span> stats<span class="sc">::</span><span class="fu">start</span>(ts_data<span class="sc">$</span>taxes), <span class="at">frequency =</span> <span class="dv">4</span>,</span>
+<span id="cb5-47"><a href="#cb5-47" tabindex="-1"></a>  <span class="at">series_type =</span> <span class="st">&quot;level&quot;</span>, <span class="at">method =</span> <span class="st">&quot;none&quot;</span>, <span class="at">value_type =</span> <span class="cn">NA</span></span>
+<span id="cb5-48"><a href="#cb5-48" tabindex="-1"></a>)</span></code></pre></div>
 <p>With the data prepared, we can now proceed to estimate the model.
 Before forecasting, however, we need to truncate the endogenous
 variables to ensure they only include data up to the forecast start
@@ -537,44 +537,37 @@ in the equations. Now, we can estimate the model using the
 <span id="cb7-15"><a href="#cb7-15" tabindex="-1"></a><span class="do">## </span></span>
 <span id="cb7-16"><a href="#cb7-16" tabindex="-1"></a><span class="do">## </span></span>
 <span id="cb7-17"><a href="#cb7-17" tabindex="-1"></a><span class="do">## ── Estimation ──────────────────────────────────────────────────────────────────</span></span>
-<span id="cb7-18"><a href="#cb7-18" tabindex="-1"></a><span class="do">## </span></span>
-<span id="cb7-19"><a href="#cb7-19" tabindex="-1"></a><span class="do">## ── ⚠ MCMC Acceptance Probability Warnings ──────────────────────────────────────</span></span>
-<span id="cb7-20"><a href="#cb7-20" tabindex="-1"></a><span class="do">## • investment: 61.2%</span></span>
-<span id="cb7-21"><a href="#cb7-21" tabindex="-1"></a><span class="do">## • wages: 60.0%</span></span>
-<span id="cb7-22"><a href="#cb7-22" tabindex="-1"></a><span class="do">## </span></span>
-<span id="cb7-23"><a href="#cb7-23" tabindex="-1"></a><span class="do">## ℹ Some acceptance probabilities are outside the recommended range (20%-60%).</span></span>
-<span id="cb7-24"><a href="#cb7-24" tabindex="-1"></a><span class="do">## Consider revising the equations, tuning each equation&#39;s tau, or adjusting your priors.</span></span>
-<span id="cb7-25"><a href="#cb7-25" tabindex="-1"></a><span class="fu">print</span>(estimates)</span>
-<span id="cb7-26"><a href="#cb7-26" tabindex="-1"></a><span class="do">## </span></span>
-<span id="cb7-27"><a href="#cb7-27" tabindex="-1"></a><span class="do">## ── Estimates ───────────────────────────────────────────────────────────────────</span></span>
-<span id="cb7-28"><a href="#cb7-28" tabindex="-1"></a><span class="do">##   consumption ~  - 0.11  +  0.12 * profits - 0.03 * profits.L(1)  +  1.11 * total_wages</span></span>
-<span id="cb7-29"><a href="#cb7-29" tabindex="-1"></a><span class="do">##    investment ~  - 0.86  +  0.38 * profits  +  0.15 * profits.L(1)  +  1.55 * capital_stock.L(1)</span></span>
-<span id="cb7-30"><a href="#cb7-30" tabindex="-1"></a><span class="do">##         wages ~  - 0.63  +  0.94 * gdp  +  0.42 * gdp.L(1)  +  0 * time_trend</span></span>
-<span id="cb7-31"><a href="#cb7-31" tabindex="-1"></a><span class="do">##           gdp == (n_consumption/n_gdp) * consumption  +  (n_investment/n_gdp) * investment  +  (n_government/n_gdp) * government</span></span>
-<span id="cb7-32"><a href="#cb7-32" tabindex="-1"></a><span class="do">##       profits == (n_gdp/n_profits) * gdp - (n_taxes/n_profits) * taxes - (n_wages/n_profits) * wages</span></span>
-<span id="cb7-33"><a href="#cb7-33" tabindex="-1"></a><span class="do">## capital_stock == 1.001 * capital_stock.L(1)  +  0.0002 * investment</span></span>
-<span id="cb7-34"><a href="#cb7-34" tabindex="-1"></a><span class="do">##   total_wages == (n_wages/n_total_wages) * wages  +  (n_government_wages/n_total_wages) * government_wages</span></span></code></pre></div>
+<span id="cb7-18"><a href="#cb7-18" tabindex="-1"></a><span class="fu">print</span>(estimates)</span>
+<span id="cb7-19"><a href="#cb7-19" tabindex="-1"></a><span class="do">## </span></span>
+<span id="cb7-20"><a href="#cb7-20" tabindex="-1"></a><span class="do">## ── Estimates ───────────────────────────────────────────────────────────────────</span></span>
+<span id="cb7-21"><a href="#cb7-21" tabindex="-1"></a><span class="do">##   consumption ~  - 0.12  +  0.13 * profits - 0.03 * profits.L(1)  +  1.12 * total_wages</span></span>
+<span id="cb7-22"><a href="#cb7-22" tabindex="-1"></a><span class="do">##    investment ~  - 0.86  +  0.39 * profits  +  0.15 * profits.L(1)  +  1.54 * capital_stock.L(1)</span></span>
+<span id="cb7-23"><a href="#cb7-23" tabindex="-1"></a><span class="do">##         wages ~  - 0.65  +  0.96 * gdp  +  0.43 * gdp.L(1)  +  0 * time_trend</span></span>
+<span id="cb7-24"><a href="#cb7-24" tabindex="-1"></a><span class="do">##           gdp == 0.68 * consumption  +  0.18 * investment  +  0.17 * government</span></span>
+<span id="cb7-25"><a href="#cb7-25" tabindex="-1"></a><span class="do">##       profits == 8.48 * gdp - 0.05 * taxes - 3.06 * wages</span></span>
+<span id="cb7-26"><a href="#cb7-26" tabindex="-1"></a><span class="do">## capital_stock == 1.001 * capital_stock.L(1)  +  0.0002 * investment</span></span>
+<span id="cb7-27"><a href="#cb7-27" tabindex="-1"></a><span class="do">##   total_wages == 0.85 * wages  +  0.15 * government_wages</span></span></code></pre></div>
 <div class="sourceCode" id="cb8"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" tabindex="-1"></a><span class="fu">summary</span>(estimates)</span>
 <span id="cb8-2"><a href="#cb8-2" tabindex="-1"></a><span class="do">## </span></span>
 <span id="cb8-3"><a href="#cb8-3" tabindex="-1"></a><span class="do">## =================================================================</span></span>
-<span id="cb8-4"><a href="#cb8-4" tabindex="-1"></a><span class="do">##                     consumption     investment     wages         </span></span>
+<span id="cb8-4"><a href="#cb8-4" tabindex="-1"></a><span class="do">##                     consumption     investment      wages        </span></span>
 <span id="cb8-5"><a href="#cb8-5" tabindex="-1"></a><span class="do">## -----------------------------------------------------------------</span></span>
-<span id="cb8-6"><a href="#cb8-6" tabindex="-1"></a><span class="do">## constant             -0.11           -0.86          -0.63        </span></span>
-<span id="cb8-7"><a href="#cb8-7" tabindex="-1"></a><span class="do">##                     [-0.31;  0.07]  [-1.77; 0.01]  [-1.24; -0.04]</span></span>
+<span id="cb8-6"><a href="#cb8-6" tabindex="-1"></a><span class="do">## constant             -0.12           -0.86           -0.65       </span></span>
+<span id="cb8-7"><a href="#cb8-7" tabindex="-1"></a><span class="do">##                     [-0.32;  0.06]  [-1.84; -0.00]  [-1.28; 0.00]</span></span>
 <span id="cb8-8"><a href="#cb8-8" tabindex="-1"></a><span class="do">## profits.L(1)         -0.03            0.15                       </span></span>
-<span id="cb8-9"><a href="#cb8-9" tabindex="-1"></a><span class="do">##                     [-0.05; -0.00]  [ 0.08; 0.24]                </span></span>
-<span id="cb8-10"><a href="#cb8-10" tabindex="-1"></a><span class="do">## profits               0.12            0.38                       </span></span>
-<span id="cb8-11"><a href="#cb8-11" tabindex="-1"></a><span class="do">##                     [ 0.09;  0.16]  [ 0.21; 0.55]                </span></span>
-<span id="cb8-12"><a href="#cb8-12" tabindex="-1"></a><span class="do">## total_wages           1.11                                       </span></span>
+<span id="cb8-9"><a href="#cb8-9" tabindex="-1"></a><span class="do">##                     [-0.05; -0.00]  [ 0.08;  0.23]               </span></span>
+<span id="cb8-10"><a href="#cb8-10" tabindex="-1"></a><span class="do">## profits               0.13            0.39                       </span></span>
+<span id="cb8-11"><a href="#cb8-11" tabindex="-1"></a><span class="do">##                     [ 0.09;  0.16]  [ 0.21;  0.58]               </span></span>
+<span id="cb8-12"><a href="#cb8-12" tabindex="-1"></a><span class="do">## total_wages           1.12                                       </span></span>
 <span id="cb8-13"><a href="#cb8-13" tabindex="-1"></a><span class="do">##                     [ 0.97;  1.26]                               </span></span>
-<span id="cb8-14"><a href="#cb8-14" tabindex="-1"></a><span class="do">## capital_stock.L(1)                    1.55                       </span></span>
-<span id="cb8-15"><a href="#cb8-15" tabindex="-1"></a><span class="do">##                                     [ 0.46; 2.57]                </span></span>
-<span id="cb8-16"><a href="#cb8-16" tabindex="-1"></a><span class="do">## gdp.L(1)                                             0.42        </span></span>
-<span id="cb8-17"><a href="#cb8-17" tabindex="-1"></a><span class="do">##                                                    [ 0.31;  0.55]</span></span>
-<span id="cb8-18"><a href="#cb8-18" tabindex="-1"></a><span class="do">## time_trend                                           0.00        </span></span>
-<span id="cb8-19"><a href="#cb8-19" tabindex="-1"></a><span class="do">##                                                    [-0.00;  0.01]</span></span>
-<span id="cb8-20"><a href="#cb8-20" tabindex="-1"></a><span class="do">## gdp                                                  0.94        </span></span>
-<span id="cb8-21"><a href="#cb8-21" tabindex="-1"></a><span class="do">##                                                    [ 0.79;  1.10]</span></span>
+<span id="cb8-14"><a href="#cb8-14" tabindex="-1"></a><span class="do">## capital_stock.L(1)                    1.54                       </span></span>
+<span id="cb8-15"><a href="#cb8-15" tabindex="-1"></a><span class="do">##                                     [ 0.46;  2.62]               </span></span>
+<span id="cb8-16"><a href="#cb8-16" tabindex="-1"></a><span class="do">## gdp.L(1)                                              0.43       </span></span>
+<span id="cb8-17"><a href="#cb8-17" tabindex="-1"></a><span class="do">##                                                     [ 0.30; 0.56]</span></span>
+<span id="cb8-18"><a href="#cb8-18" tabindex="-1"></a><span class="do">## time_trend                                            0.00       </span></span>
+<span id="cb8-19"><a href="#cb8-19" tabindex="-1"></a><span class="do">##                                                     [-0.00; 0.01]</span></span>
+<span id="cb8-20"><a href="#cb8-20" tabindex="-1"></a><span class="do">## gdp                                                   0.96       </span></span>
+<span id="cb8-21"><a href="#cb8-21" tabindex="-1"></a><span class="do">##                                                     [ 0.81; 1.15]</span></span>
 <span id="cb8-22"><a href="#cb8-22" tabindex="-1"></a><span class="do">## =================================================================</span></span>
 <span id="cb8-23"><a href="#cb8-23" tabindex="-1"></a><span class="do">## Posterior mean (90% credible interval: [5.0%, 95.0%])</span></span>
 <span id="cb8-24"><a href="#cb8-24" tabindex="-1"></a><span class="do">## Estimation period: 1990 Q1 - 2020 Q4</span></span></code></pre></div>
@@ -599,32 +592,45 @@ This function will generate forecasts for the specified date range.</p>
 <span id="cb9-13"><a href="#cb9-13" tabindex="-1"></a><span class="do">##   anker: list[11]</span></span>
 <span id="cb9-14"><a href="#cb9-14" tabindex="-1"></a><span class="do">## </span></span>
 <span id="cb9-15"><a href="#cb9-15" tabindex="-1"></a><span class="do">## series:</span></span>
-<span id="cb9-16"><a href="#cb9-16" tabindex="-1"></a><span class="do">##         consumption investment   wages     gdp profits capital_stock</span></span>
-<span id="cb9-17"><a href="#cb9-17" tabindex="-1"></a><span class="do">## 2021 Q1     -1.5467    -1.2098 -0.5156 -1.0312 -8.8097        2.5034</span></span>
-<span id="cb9-18"><a href="#cb9-18" tabindex="-1"></a><span class="do">## 2021 Q2     -0.4937     2.0468 -0.6207 -0.1506  0.0179        2.5063</span></span>
-<span id="cb9-19"><a href="#cb9-19" tabindex="-1"></a><span class="do">## 2021 Q3     -1.6034     1.1114 -1.0135 -0.9418 -5.9483        2.5090</span></span>
-<span id="cb9-20"><a href="#cb9-20" tabindex="-1"></a><span class="do">## 2021 Q4     -1.0184     1.4925 -0.7656 -0.4253 -1.8959        2.5118</span></span>
-<span id="cb9-21"><a href="#cb9-21" tabindex="-1"></a><span class="do">## 2022 Q1     -0.8303     2.2578 -0.4918 -0.2984 -1.5320        2.5148</span></span>
-<span id="cb9-22"><a href="#cb9-22" tabindex="-1"></a><span class="do">## 2022 Q2     -1.0804     1.8931 -0.5392 -0.4479 -2.4842        2.5177</span></span>
-<span id="cb9-23"><a href="#cb9-23" tabindex="-1"></a><span class="do">## 2022 Q3     -1.9511     0.4297 -1.3090 -1.1618 -6.6308        2.5203</span></span>
-<span id="cb9-24"><a href="#cb9-24" tabindex="-1"></a><span class="do">## 2022 Q4     -2.2552    -0.0268 -1.7115 -1.2839 -6.2986        2.5228</span></span>
-<span id="cb9-25"><a href="#cb9-25" tabindex="-1"></a><span class="do">## 2023 Q1     -2.4152    -0.1285 -1.9153 -1.4241 -6.9569        2.5253</span></span>
-<span id="cb9-26"><a href="#cb9-26" tabindex="-1"></a><span class="do">## 2023 Q2     -2.0266     0.1908 -1.7475 -1.1968 -5.5588        2.5278</span></span>
-<span id="cb9-27"><a href="#cb9-27" tabindex="-1"></a><span class="do">## 2023 Q3     -2.3975    -0.4832 -1.8845 -1.4514 -7.6650        2.5303</span></span>
-<span id="cb9-28"><a href="#cb9-28" tabindex="-1"></a><span class="do">## 2023 Q4     -1.9754    -0.1377 -1.7008 -1.1919 -5.7304        2.5328</span></span>
-<span id="cb9-29"><a href="#cb9-29" tabindex="-1"></a><span class="do">##         total_wages government government_wages   taxes time_trend</span></span>
-<span id="cb9-30"><a href="#cb9-30" tabindex="-1"></a><span class="do">## 2021 Q1     -0.5284     1.2758          -0.5982  0.8997        205</span></span>
-<span id="cb9-31"><a href="#cb9-31" tabindex="-1"></a><span class="do">## 2021 Q2     -0.5589    -1.0791          -0.2234  9.1809        206</span></span>
-<span id="cb9-32"><a href="#cb9-32" tabindex="-1"></a><span class="do">## 2021 Q3     -0.7236    -0.3873           0.8500  0.3182        207</span></span>
-<span id="cb9-33"><a href="#cb9-33" tabindex="-1"></a><span class="do">## 2021 Q4     -0.8015    -0.0708          -0.9966  4.6251        208</span></span>
-<span id="cb9-34"><a href="#cb9-34" tabindex="-1"></a><span class="do">## 2022 Q1     -0.5516    -0.8533          -0.8763  3.5975        209</span></span>
-<span id="cb9-35"><a href="#cb9-35" tabindex="-1"></a><span class="do">## 2022 Q2     -0.6700    -0.3752          -1.3801 -1.3602        210</span></span>
-<span id="cb9-36"><a href="#cb9-36" tabindex="-1"></a><span class="do">## 2022 Q3     -1.0344     0.3883           0.4571 -5.3551        211</span></span>
-<span id="cb9-37"><a href="#cb9-37" tabindex="-1"></a><span class="do">## 2022 Q4     -1.3530     1.3228           0.5938 -6.2183        212</span></span>
-<span id="cb9-38"><a href="#cb9-38" tabindex="-1"></a><span class="do">## 2023 Q1     -1.4915     1.2402           0.8097 -6.4787        213</span></span>
-<span id="cb9-39"><a href="#cb9-39" tabindex="-1"></a><span class="do">## 2023 Q2     -1.3284     0.7229           0.9474 -2.6579        214</span></span>
-<span id="cb9-40"><a href="#cb9-40" tabindex="-1"></a><span class="do">## 2023 Q3     -1.3607     1.3819           1.4833 -2.8205        215</span></span>
-<span id="cb9-41"><a href="#cb9-41" tabindex="-1"></a><span class="do">## 2023 Q4     -1.2347     0.8931           1.2959 -2.1251        216</span></span></code></pre></div>
+<span id="cb9-16"><a href="#cb9-16" tabindex="-1"></a><span class="do">##           consumption    investment         wages           gdp       profits</span></span>
+<span id="cb9-17"><a href="#cb9-17" tabindex="-1"></a><span class="do">## 2021 Q1 -2.140500e+00       -1.7037 -1.010200e+00 -1.543700e+00 -1.004840e+01</span></span>
+<span id="cb9-18"><a href="#cb9-18" tabindex="-1"></a><span class="do">## 2021 Q2 -5.230000e-02        2.6379 -4.810000e-01  2.566000e-01  3.173300e+00</span></span>
+<span id="cb9-19"><a href="#cb9-19" tabindex="-1"></a><span class="do">## 2021 Q3 -2.816100e+00        0.5912 -1.618500e+00 -1.872400e+00 -1.094390e+01</span></span>
+<span id="cb9-20"><a href="#cb9-20" tabindex="-1"></a><span class="do">## 2021 Q4 -3.359800e+00        2.2056 -2.231800e+00 -1.895900e+00 -9.488800e+00</span></span>
+<span id="cb9-21"><a href="#cb9-21" tabindex="-1"></a><span class="do">## 2022 Q1 -2.729190e+01       -3.2362 -1.589130e+01 -1.927000e+01 -1.149896e+02</span></span>
+<span id="cb9-22"><a href="#cb9-22" tabindex="-1"></a><span class="do">## 2022 Q2 -1.750680e+02      -23.0104 -1.024022e+02 -1.231455e+02 -7.309857e+02</span></span>
+<span id="cb9-23"><a href="#cb9-23" tabindex="-1"></a><span class="do">## 2022 Q3 -1.304400e+03     -215.6128 -7.633469e+02 -9.249699e+02 -5.508638e+03</span></span>
+<span id="cb9-24"><a href="#cb9-24" tabindex="-1"></a><span class="do">## 2022 Q4 -9.403516e+03    -1502.3439 -5.501625e+03 -6.659029e+03 -3.964055e+04</span></span>
+<span id="cb9-25"><a href="#cb9-25" tabindex="-1"></a><span class="do">## 2023 Q1 -6.858745e+04   -11087.7311 -4.012605e+04 -4.859460e+04 -2.893493e+05</span></span>
+<span id="cb9-26"><a href="#cb9-26" tabindex="-1"></a><span class="do">## 2023 Q2 -4.988083e+05   -80360.9051 -2.918126e+05 -3.533601e+05 -2.103933e+06</span></span>
+<span id="cb9-27"><a href="#cb9-27" tabindex="-1"></a><span class="do">## 2023 Q3 -3.631077e+06  -585593.5846 -2.124256e+06 -2.572396e+06 -1.531651e+07</span></span>
+<span id="cb9-28"><a href="#cb9-28" tabindex="-1"></a><span class="do">## 2023 Q4 -2.642527e+07 -4260377.0125 -1.545931e+07 -1.872046e+07 -1.114644e+08</span></span>
+<span id="cb9-29"><a href="#cb9-29" tabindex="-1"></a><span class="do">##         capital_stock   total_wages government government_wages   taxes</span></span>
+<span id="cb9-30"><a href="#cb9-30" tabindex="-1"></a><span class="do">## 2021 Q1        2.5033 -9.485000e-01     1.2758          -0.5982  0.8997</span></span>
+<span id="cb9-31"><a href="#cb9-31" tabindex="-1"></a><span class="do">## 2021 Q2        2.5063 -4.424000e-01    -1.0791          -0.2234  9.1809</span></span>
+<span id="cb9-32"><a href="#cb9-32" tabindex="-1"></a><span class="do">## 2021 Q3        2.5089 -1.248800e+00    -0.3873           0.8500  0.3182</span></span>
+<span id="cb9-33"><a href="#cb9-33" tabindex="-1"></a><span class="do">## 2021 Q4        2.5119 -2.046900e+00    -0.0708          -0.9966  4.6251</span></span>
+<span id="cb9-34"><a href="#cb9-34" tabindex="-1"></a><span class="do">## 2022 Q1        2.5137 -1.364310e+01    -0.8533          -0.8763  3.5975</span></span>
+<span id="cb9-35"><a href="#cb9-35" tabindex="-1"></a><span class="do">## 2022 Q2        2.5116 -8.727570e+01    -0.3752          -1.3801 -1.3602</span></span>
+<span id="cb9-36"><a href="#cb9-36" tabindex="-1"></a><span class="do">## 2022 Q3        2.4710 -6.489789e+02     0.3883           0.4571 -5.3551</span></span>
+<span id="cb9-37"><a href="#cb9-37" tabindex="-1"></a><span class="do">## 2022 Q4        2.1730 -4.677752e+03     1.3228           0.5938 -6.2183</span></span>
+<span id="cb9-38"><a href="#cb9-38" tabindex="-1"></a><span class="do">## 2023 Q1       -0.0423 -3.411767e+04     1.2402           0.8097 -6.4787</span></span>
+<span id="cb9-39"><a href="#cb9-39" tabindex="-1"></a><span class="do">## 2023 Q2      -16.1146 -2.481180e+05     0.7229           0.9474 -2.6579</span></span>
+<span id="cb9-40"><a href="#cb9-40" tabindex="-1"></a><span class="do">## 2023 Q3     -133.2494 -1.806181e+06     1.3819           1.4833 -2.8205</span></span>
+<span id="cb9-41"><a href="#cb9-41" tabindex="-1"></a><span class="do">## 2023 Q4     -985.4580 -1.314452e+07     0.8931           1.2959 -2.1251</span></span>
+<span id="cb9-42"><a href="#cb9-42" tabindex="-1"></a><span class="do">##         time_trend</span></span>
+<span id="cb9-43"><a href="#cb9-43" tabindex="-1"></a><span class="do">## 2021 Q1        205</span></span>
+<span id="cb9-44"><a href="#cb9-44" tabindex="-1"></a><span class="do">## 2021 Q2        206</span></span>
+<span id="cb9-45"><a href="#cb9-45" tabindex="-1"></a><span class="do">## 2021 Q3        207</span></span>
+<span id="cb9-46"><a href="#cb9-46" tabindex="-1"></a><span class="do">## 2021 Q4        208</span></span>
+<span id="cb9-47"><a href="#cb9-47" tabindex="-1"></a><span class="do">## 2022 Q1        209</span></span>
+<span id="cb9-48"><a href="#cb9-48" tabindex="-1"></a><span class="do">## 2022 Q2        210</span></span>
+<span id="cb9-49"><a href="#cb9-49" tabindex="-1"></a><span class="do">## 2022 Q3        211</span></span>
+<span id="cb9-50"><a href="#cb9-50" tabindex="-1"></a><span class="do">## 2022 Q4        212</span></span>
+<span id="cb9-51"><a href="#cb9-51" tabindex="-1"></a><span class="do">## 2023 Q1        213</span></span>
+<span id="cb9-52"><a href="#cb9-52" tabindex="-1"></a><span class="do">## 2023 Q2        214</span></span>
+<span id="cb9-53"><a href="#cb9-53" tabindex="-1"></a><span class="do">## 2023 Q3        215</span></span>
+<span id="cb9-54"><a href="#cb9-54" tabindex="-1"></a><span class="do">## 2023 Q4        216</span></span></code></pre></div>
 <div class="sourceCode" id="cb10"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a><span class="fu">plot</span>(forecasts, <span class="at">variables =</span> <span class="st">&quot;gdp&quot;</span>)</span></code></pre></div>
 </div>
 

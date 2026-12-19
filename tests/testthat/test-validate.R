@@ -350,6 +350,18 @@ test_that("validate_priors accepts a negative prior mean", {
   expect_no_error(validate_priors("consumption~{-.4,.1}gdp"))
 })
 
+test_that("validate_priors rejects a prior variance that is not positive", {
+  # A negative variance used to pass, and the sampler then pushed the
+  # coefficient away from the prior mean instead of towards it.
+  expect_error(
+    validate_priors("consumption~{0,-0.01}gdp"),
+    "\\{0,-0.01\\}"
+  )
+  expect_error(validate_priors("consumption~{0,0}gdp"), "\\{0,0\\}")
+  # the same applies to the scale of the error term prior
+  expect_error(validate_priors("consumption~gdp+{3,-0.001}"), "\\{3,-0.001\\}")
+})
+
 test_that("validate_priors reports the full malformed prior, not a
 fragment truncated at a '-'", {
   # Same root cause as above: get_variables()'s hyphen-splitting used to cut
@@ -364,6 +376,70 @@ fragment truncated at a '-'", {
 })
 
 # Validate single equations
+test_that("validate_sys_eq_priors accepts the priors of a new system", {
+  sys_eq <- system_of_equations(
+    "consumption ~ {0,1000}1 + {0.4,0.1}gdp + {0.9,10}consumption.L(1:2) + {3,0.001},
+    gdp == 0.5*consumption + 0.5*x",
+    exogenous_variables = "x"
+  )
+  expect_true(validate_sys_eq_priors(sys_eq))
+
+  # priors changed by hand to something valid
+  sys_eq$priors[[1]]$gdp <- list(-0.2, 5)
+  sys_eq$priors[[1]]$constant <- NULL
+  expect_true(validate_sys_eq_priors(sys_eq))
+})
+
+test_that("validate_sys_eq_priors rejects invalid priors set by hand", {
+  sys_eq <- system_of_equations(
+    "consumption ~ {0.4,0.1}gdp + consumption.L(1),
+    gdp == 0.5*consumption + 0.5*x",
+    exogenous_variables = "x"
+  )
+
+  # a term that is not in the equation
+  invalid <- sys_eq
+  invalid$priors[[1]]$gpd <- list(0, 1)
+  expect_error(validate_sys_eq_priors(invalid), "consumption.*gpd")
+
+  # variance that is not positive
+  invalid <- sys_eq
+  invalid$priors[[1]]$gdp <- list(0.4, -0.1)
+  expect_error(validate_sys_eq_priors(invalid), "consumption.*gdp")
+
+  # missing or non-numeric values
+  invalid <- sys_eq
+  invalid$priors[[1]]$gdp <- list(NA_real_, 0.1)
+  expect_error(validate_sys_eq_priors(invalid), "consumption.*gdp")
+  invalid$priors[[1]]$gdp <- list(0.4)
+  expect_error(validate_sys_eq_priors(invalid), "consumption.*gdp")
+  invalid$priors[[1]]$gdp <- list("0.4", 0.1)
+  expect_error(validate_sys_eq_priors(invalid), "consumption.*gdp")
+
+  # the messages say what the two numbers are
+  invalid <- sys_eq
+  invalid$priors[[1]]$gdp <- list(0.4, 0)
+  expect_error(validate_sys_eq_priors(invalid), "list(mean, variance)", fixed = TRUE)
+  invalid <- sys_eq
+  invalid$priors[[1]]$epsilon <- list(3, -1)
+  expect_error(validate_sys_eq_priors(invalid), "list(df, scale)", fixed = TRUE)
+
+  # unnamed prior
+  invalid <- sys_eq
+  invalid$priors[[1]] <- list(list(0.4, 0.1))
+  expect_error(validate_sys_eq_priors(invalid), "consumption")
+
+  # prior on an identity
+  invalid <- sys_eq
+  invalid$priors[[2]] <- list(consumption = list(0.5, 1))
+  expect_error(validate_sys_eq_priors(invalid), "gdp.*identit")
+
+  # not one entry per equation
+  invalid <- sys_eq
+  invalid$priors <- invalid$priors[1]
+  expect_error(validate_sys_eq_priors(invalid), "one entry per equation")
+})
+
 test_that("validate_equation processes valid R variable names correctly", {
   equation <- c("consumption123~constant+0.5*manufacturing+gdp")
   expect_true(validate_equation(equation))
@@ -511,4 +587,117 @@ test_that("validate_restrictions drops non-endogenous variables with one warning
     "consumption"
   )
   expect_equal(out, restrictions["gdp"])
+})
+
+test_that("validate_adjustments expands decaying adjustments", {
+  endogenous <- c("manufacturing", "service", "gdp")
+
+  expect_null(validate_adjustments(NULL, endogenous, "gdp", 4))
+  expect_equal(validate_adjustments(list(), endogenous, "gdp", 4), list())
+
+  # decay from the first forecast period
+  expect_equal(
+    validate_adjustments(
+      list(manufacturing = list(value = 0.5, decay = 0.6)), endogenous, "gdp", 4
+    ),
+    list(manufacturing = list(horizon = 1:4, value = 0.5 * 0.6^(0:3)))
+  )
+  # decay from a later period
+  expect_equal(
+    validate_adjustments(
+      list(service = list(value = 1, decay = 0.5, horizon = 3)), endogenous, "gdp", 4
+    ),
+    list(service = list(horizon = 3:4, value = c(1, 0.5)))
+  )
+  # immediate adjustments are kept
+  adjustments <- list(service = list(value = c(0.2, 0.1), horizon = c(1, 2)))
+  expect_equal(validate_adjustments(adjustments, endogenous, "gdp", 4), adjustments)
+  # starting at the last residual is accepted before the residual is known
+  expect_no_error(validate_adjustments(
+    list(service = list(init = "last", decay = 0.6, horizon = 2)), endogenous, "gdp", 4
+  ))
+})
+
+test_that("validate_adjustments rejects malformed adjustments", {
+  endogenous <- c("manufacturing", "service", "gdp")
+  check <- function(adjustments, pattern) {
+    expect_error(
+      validate_adjustments(adjustments, endogenous, "gdp", 4),
+      pattern,
+      class = "rlang_error"
+    )
+  }
+
+  check(list(gdp = list(value = 0.5, horizon = 1)), "identit")
+  check(list(service = list(value = 0.5, horizon = 1, scale = 2)), "scale")
+  check(list(service = list(value = c(0.5, 0.4), decay = 0.6)), "single")
+  check(list(service = list(value = 0.5, decay = 1.5)), "between 0 and 1")
+  check(list(service = list(value = 0.5, decay = NA_real_)), "between 0 and 1")
+  check(list(service = list(value = 0.5, decay = 0.6, horizon = 5)), "between 1 and 4")
+  check(list(service = list(value = 0.5, decay = 0.6, horizon = 1:2)), "single")
+  check(list(service = list(value = 0.5, horizon = 5)), "Invalid adjustment.*between 1 and 4")
+  check(list(service = list(value = 0.5)), "value.*horizon")
+  check(list(service = list(init = "first", decay = 0.6)), "last")
+  check(list(service = list(init = "last", value = 0.5, decay = 0.6)), "either")
+  check(list(service = list(init = "last")), "decay")
+  check(
+    list(service = list(init = "last", decay = 0.6, horizon = 1:2)), "single"
+  )
+  check(
+    list(service = list(value = 0.5, horizon = 1), service = list(value = 1, horizon = 2)),
+    "Duplicate adjustments"
+  )
+})
+
+test_that("identities of exogenous variables cannot be contemporaneous regressors", {
+  exogenous <- c("lrate", "srate", "x")
+
+  expect_error(
+    system_of_equations(
+      "y ~ spread + x + y.L(1),
+      spread == 1*lrate - 1*srate",
+      exogenous
+    ),
+    "spread.*depends only on exogenous or lagged",
+    class = "rlang_error"
+  )
+
+  # Also through another identity of exogenous variables
+  expect_error(
+    system_of_equations(
+      "y ~ total + y.L(1),
+      spread == lrate - srate,
+      total == spread + x",
+      exogenous
+    ),
+    "total.*is a regressor in the equation of \"y\""
+  )
+
+  # Fine as a lagged regressor, without being a regressor, or when the
+  # identity contains a stochastic endogenous variable
+  expect_no_error(system_of_equations(
+    "y ~ spread.L(1) + x, spread == lrate - srate",
+    exogenous
+  ))
+  expect_no_error(system_of_equations(
+    "y ~ x + y.L(1), spread == lrate - srate",
+    exogenous
+  ))
+  expect_no_error(system_of_equations(
+    "y ~ x + y.L(1), z ~ gap + x, gap == y - lrate",
+    c("lrate", "x")
+  ))
+})
+
+test_that("validate_adjustments drops non-endogenous variables with one warning", {
+  adjustments <- list(
+    service = list(value = 0.5, horizon = 1),
+    consumption = list(value = 0.5, horizon = 1)
+  )
+
+  expect_warning(
+    out <- validate_adjustments(adjustments, c("service", "gdp"), "gdp", 4),
+    "consumption"
+  )
+  expect_equal(out, adjustments["service"])
 })
